@@ -19,12 +19,13 @@
 #property strict
 
 #include <Trade/Trade.mqh>
-CTrade trade;
+#include <oslib/osc/Log.mqh>
 
 //--- Operação
+CTrade trade;
 input group "Operação"
 input double InpLote           = 1;        // Lote por ordem (contratos)
-input double InpPosMax         = 3;        // Posição máxima comprada ou vendida
+input double InpPosMax         = 2;        // Posição máxima comprada ou vendida
 input long   InpMagic          = 20261026; // Número mágico (identifica as ordens do robô)
 
 //--- Preço justo
@@ -40,8 +41,8 @@ input double InpK              = 0.5;      // Pontos de deslocamento por contrat
 input group "Cotação"
 input double InpCustoRT        = 2.5;      // Custo ida e volta em pontos (taxas + corretagem)
 input double InpMargem         = 1.0;      // Lucro mínimo desejado em pontos
-input double InpFatorVol       = 1.0;      // Quanto afastar as cotações quando o mercado agita
-input double InpDecaiVol       = 0.98;     // Memória da volatilidade
+input double InpFatorVolat     = 1.0;      // Quanto afastar as cotações quando o mercado agita
+input double InpDecaiVolat     = 0.98;     // Memória da volatilidade
 input int    InpReajusteTicks  = 1;        // Só mexe na ordem se o preço mudar este nº de ticks
 input int    InpIntervaloMs    = 200;      // Intervalo mínimo entre recálculos (ms)
 input int    InpSpreadMaxTicks = 4;        // Se o spread passar disso, não cota
@@ -56,7 +57,7 @@ input double InpPerdaDiaria    = 300.0;    // Perda máxima no dia (R$). Atingiu
 double g_tick       = 0;     // tamanho do tick do ativo
 double g_ewmaSinal  = 0;     // soma ponderada de (sinal x volume) dos negócios
 double g_ewmaVol    = 0;     // soma ponderada do volume dos negócios
-double g_vol        = 0;     // volatilidade recente do preço (em pontos)
+double g_volat      = 0;     // volatilidade recente do preço (em pontos)
 double g_midAnt     = 0;     // meio do book na leitura anterior
 uint   g_ultimo     = 0;     // instante do último recálculo
 bool   g_parado     = false; // true = stop diário acionado
@@ -113,7 +114,7 @@ void OnTick()
       if(sinal != 0 && t.volume > 0)
       {
          g_ewmaSinal = InpDecaiFluxo * g_ewmaSinal + sinal * (double)t.volume;
-         g_ewmaVol   = InpDecaiFluxo * g_ewmaVol   + (double)t.volume;
+         g_ewmaVol   = InpDecaiFluxo * g_ewmaVol   +         (double)t.volume;
       }
    }
    Recalcular();
@@ -288,10 +289,15 @@ void Recalcular()
    double melhorAsk = DBL_MAX;
    for(int i = 0; i < n; i++)
    {
-      if(book[i].type == BOOK_TYPE_BUY)
+      if(book[i].type == BOOK_TYPE_BUY) {
          melhorBid = MathMax(melhorBid, book[i].price);
-      else if(book[i].type == BOOK_TYPE_SELL)
-         melhorAsk = MathMin(melhorAsk, book[i].price);
+         Print("i: ", i, " BOOK_TYPE_BUY price= ", book[i].price, " VOL= ", book[i].volume);
+      }else {
+         if(book[i].type == BOOK_TYPE_SELL) {
+            melhorAsk = MathMin(melhorAsk, book[i].price);
+         Print("i: ", i, " BOOK_TYPE_SELL price= ", book[i].price, " VOL= ", book[i].volume);
+         }
+      }
    }
    if(melhorBid <= 0 || melhorAsk == DBL_MAX || melhorAsk <= melhorBid)
       return;
@@ -312,12 +318,16 @@ void Recalcular()
          double nivel = (melhorBid - book[i].price) / g_tick; // 0 = topo
          if(nivel < InpTicksBook)
             qb += MathExp(-InpLambda * nivel) * (double)book[i].volume;
+
+         Print("i: ", i, " nivel= ", nivel, " BOOK_TYPE_BUY price= ", book[i].price, " VOL= ", book[i].volume, " qb=", qb);
       }
       else if(book[i].type == BOOK_TYPE_SELL)
       {
          double nivel = (book[i].price - melhorAsk) / g_tick;
          if(nivel < InpTicksBook)
             qa += MathExp(-InpLambda * nivel) * (double)book[i].volume;
+
+         Print("i: ", i, " nivel= ", nivel, " BOOK_TYPE_SELL price= ", book[i].price, " VOL= ", book[i].volume, " qa=", qa);
       }
    }
    if(qb + qa <= 0)
@@ -340,11 +350,11 @@ void Recalcular()
 
    //--- 5) volatilidade recente (média móvel do quanto o meio se mexe)
    if(g_midAnt > 0)
-      g_vol = InpDecaiVol * g_vol + (1.0 - InpDecaiVol) * MathAbs(mid - g_midAnt);
+      g_volat = InpDecaiVolat * g_volat + (1.0 - InpDecaiVolat) * MathAbs(mid - g_midAnt);
    g_midAnt = mid;
 
    //--- 6) meia-distância entre reserva e cada cotação
-   double delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVol * g_vol;
+   double delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVolat * g_volat;
 
    double precoBid = ParaBaixo(reserva - delta);
    double precoAsk = ParaCima (reserva + delta);
