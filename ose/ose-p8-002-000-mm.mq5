@@ -25,12 +25,12 @@
 CTrade trade;
 input group "Operação"
 input double InpLote           = 1;        // Lote por ordem (contratos)
-input double InpPosMax         = 2;        // Posição máxima comprada ou vendida
+input double InpPosMax         = 1;        // Posição máxima comprada ou vendida
 input long   InpMagic          = 20261026; // Número mágico (identifica as ordens do robô)
 
 //--- Preço justo
 input group "Preço justo"
-input int    InpTicksBook      = 5;        // Profundidade do book lida (em ticks a partir do topo)
+input int    InpTicksBook      = 10;       // Profundidade do book lida (em ticks a partir do topo)
 input double InpLambda         = 0.5;      // Quão rápido o peso cai nos níveis distantes
 input double InpAlpha          = 1.0;      // Confiança no desequilíbrio do book (1 = padrão)
 input double InpBeta           = 2.0;      // Pontos somados por unidade de fluxo
@@ -39,7 +39,7 @@ input double InpK              = 0.5;      // Pontos de deslocamento por contrat
 
 //--- Cotação
 input group "Cotação"
-input double InpCustoRT        = 2.5;      // Custo ida e volta em pontos (taxas + corretagem)
+input double InpCustoRT        = 2.5;      // Custo ida e volta em pontos (taxas + corretagem) (win=0,5 e wdo = 2.5)
 input double InpMargem         = 1.0;      // Lucro mínimo desejado em pontos
 input double InpFatorVolat     = 1.0;      // Quanto afastar as cotações quando o mercado agita
 input double InpDecaiVolat     = 0.98;     // Memória da volatilidade
@@ -291,11 +291,9 @@ void Recalcular()
    {
       if(book[i].type == BOOK_TYPE_BUY) {
          melhorBid = MathMax(melhorBid, book[i].price);
-         Print("i: ", i, " BOOK_TYPE_BUY price= ", book[i].price, " VOL= ", book[i].volume);
       }else {
          if(book[i].type == BOOK_TYPE_SELL) {
             melhorAsk = MathMin(melhorAsk, book[i].price);
-         Print("i: ", i, " BOOK_TYPE_SELL price= ", book[i].price, " VOL= ", book[i].volume);
          }
       }
    }
@@ -319,7 +317,7 @@ void Recalcular()
          if(nivel < InpTicksBook)
             qb += MathExp(-InpLambda * nivel) * (double)book[i].volume;
 
-         Print("i: ", i, " nivel= ", nivel, " BOOK_TYPE_BUY price= ", book[i].price, " VOL= ", book[i].volume, " qb=", qb);
+         // Print("i: ", i, " nivel= ", nivel, " BOOK_TYPE_BUY price= ", book[i].price, " VOL= ", book[i].volume, " qb=", qb);
       }
       else if(book[i].type == BOOK_TYPE_SELL)
       {
@@ -327,7 +325,7 @@ void Recalcular()
          if(nivel < InpTicksBook)
             qa += MathExp(-InpLambda * nivel) * (double)book[i].volume;
 
-         Print("i: ", i, " nivel= ", nivel, " BOOK_TYPE_SELL price= ", book[i].price, " VOL= ", book[i].volume, " qa=", qa);
+         // Print("i: ", i, " nivel= ", nivel, " BOOK_TYPE_SELL price= ", book[i].price, " VOL= ", book[i].volume, " qa=", qa);
       }
    }
    if(qb + qa <= 0)
