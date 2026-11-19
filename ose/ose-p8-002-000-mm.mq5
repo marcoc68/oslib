@@ -39,7 +39,7 @@ input double InpK              = 0.5;      // Pontos de deslocamento por contrat
 
 //--- Cotação
 input group "Cotação"
-input double InpCustoRT        = 2.5;      // Custo ida e volta em pontos (taxas + corretagem) (win=0,5 e wdo = 2.5)
+input double InpCustoRT        = 1.2;      // Custo ida e volta em pontos (taxas + corretagem) (win=0,5 e wdo = 2.5)
 input double InpMargem         = 1.0;      // Lucro mínimo desejado em pontos
 input double InpFatorVolat     = 1.0;      // Quanto afastar as cotações quando o mercado agita
 input double InpDecaiVolat     = 0.98;     // Memória da volatilidade
@@ -47,10 +47,14 @@ input int    InpReajusteTicks  = 1;        // Só mexe na ordem se o preço muda
 input int    InpIntervaloMs    = 200;      // Intervalo mínimo entre recálculos (ms)
 input int    InpSpreadMaxTicks = 4;        // Se o spread passar disso, não cota
 
+//--- Saída
+input group "Saída"
+input int    InpTakeProfitTicks = 0;      // Limite do take profit em pontos; 0 desativa
+
 //--- Horário e risco
 input group "Horário e risco"
-input string InpInicio         = "09:15";  // Começa a cotar (horário do servidor)
-input string InpFim            = "17:30";  // Para de cotar e zera a posição
+input string InpInicio         = "00:00";  // Começa a cotar (horário do servidor)
+input string InpFim            = "22:00";  // Para de cotar e zera a posição
 input double InpPerdaDiaria    = 300.0;    // Perda máxima no dia (R$). Atingiu: para tudo
 
 //--- Estado interno
@@ -75,6 +79,12 @@ int MinutosHM(string s)
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   if(InpTakeProfitTicks < 0)
+   {
+      Print("Take profit em pontos não pode ser negativo");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
    g_tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
    if(g_tick <= 0)
    {
@@ -362,6 +372,26 @@ void Recalcular()
    precoAsk = MathMax(precoAsk, melhorBid + g_tick);
    if(precoAsk <= precoBid)
       precoAsk = precoBid + g_tick;
+
+   //--- limita o preço da ordem de saída ao take profit configurado
+   if(InpTakeProfitTicks > 0 && PositionSelect(_Symbol))
+   {
+      double precoEntrada = PositionGetDouble(POSITION_PRICE_OPEN);
+      if(q > 0)
+      {
+         double precoMaximoSaida = ParaBaixo(precoEntrada + InpTakeProfitTicks * g_tick);
+         precoAsk = MathMin(precoAsk, precoMaximoSaida);
+         if(precoAsk <= precoBid)
+            precoBid = 0;
+      }
+      else if(q < 0)
+      {
+         double precoMinimoSaida = ParaCima(precoEntrada - InpTakeProfitTicks * g_tick);
+         precoBid = MathMax(precoBid, precoMinimoSaida);
+         if(precoAsk <= precoBid)
+            precoAsk = 0;
+      }
+   }
 
    //--- limite de inventário: só cota o lado que não estoura a posição máxima
    bool podeComprar = (q + InpLote <=  InpPosMax);
