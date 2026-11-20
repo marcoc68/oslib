@@ -68,6 +68,11 @@ bool   g_parado     = false; // true = stop diário acionado
 int    g_diaParado  = -1;    // dia do ano em que o stop foi acionado
 int    g_minIni     = 0;     // início em minutos desde 00:00
 int    g_minFim     = 0;     // fim em minutos desde 00:00
+long   g_ultimoTickMsc = -1; // time_msc do último tick consumido
+int    g_ticksNoUltimoMsc = 0; // ticks já consumidos nesse milissegundo
+
+#define LOTE_TICKS 2000
+#define MAX_TICKS 65536
 
 //+------------------------------------------------------------------+
 int MinutosHM(string s)
@@ -79,13 +84,19 @@ int MinutosHM(string s)
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   if(InpIntervaloMs <= 0)
+   {
+      Print("Intervalo de recálculo deve ser positivo");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
    if(InpTakeProfitTicks < 0)
    {
       Print("Take profit em pontos não pode ser negativo");
       return INIT_PARAMETERS_INCORRECT;
    }
 
-   g_tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   g_tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE)*2;
    if(g_tick <= 0)
    {
       Print("Tick inválido para ", _Symbol);
@@ -94,6 +105,12 @@ int OnInit()
    if(!MarketBookAdd(_Symbol))
    {
       Print("Falha ao abrir o book de ofertas de ", _Symbol);
+      return INIT_FAILED;
+   }
+   if(!EventSetMillisecondTimer(InpIntervaloMs))
+   {
+      Print("Falha ao iniciar o temporizador de ", InpIntervaloMs, " ms");
+      MarketBookRelease(_Symbol);
       return INIT_FAILED;
    }
    trade.SetExpertMagicNumber(InpMagic);
@@ -106,28 +123,139 @@ int OnInit()
 //+------------------------------------------------------------------+
 void OnDeinit(const int reason)
 {
+   EventKillTimer();
    CancelarTodas();
    MarketBookRelease(_Symbol);
 }
 
 //+------------------------------------------------------------------+
-//| Cada negócio novo: atualiza o "fluxo" (quem está agredindo)       |
+//| Estabelece a posição inicial sem processar negócios anteriores   |
 //+------------------------------------------------------------------+
-void OnTick()
+bool InicializarCursorTicks()
 {
-   MqlTick t;
-   if(SymbolInfoTick(_Symbol, t))
+   MqlTick ultimo[];
+   int copiados = CopyTicks(_Symbol, ultimo, COPY_TICKS_ALL, 0, 1);
+   if(copiados < 0)
+      return false;
+   if(copiados == 0)
    {
-      double sinal = 0;
-      if((t.flags & TICK_FLAG_BUY)  != 0) sinal =  1.0; // comprador agrediu
-      if((t.flags & TICK_FLAG_SELL) != 0) sinal = -1.0; // vendedor agrediu
-      if(sinal != 0 && t.volume > 0)
+      g_ultimoTickMsc = 0;
+      g_ticksNoUltimoMsc = 0;
+      return true;
+   }
+
+   long marco = ultimo[copiados - 1].time_msc;
+   uint capacidade = LOTE_TICKS;
+   while(true)
+   {
+      MqlTick ticks[];
+      copiados = CopyTicks(_Symbol, ticks, COPY_TICKS_TRADE, (ulong)marco, capacidade);
+      if(copiados < 0)
+         return false;
+
+      int noMarco = 0;
+      while(noMarco < copiados && ticks[noMarco].time_msc == marco)
+         noMarco++;
+
+      if((uint)copiados < capacidade || noMarco < copiados)
       {
-         g_ewmaSinal = InpDecaiFluxo * g_ewmaSinal + sinal * (double)t.volume;
-         g_ewmaVol   = InpDecaiFluxo * g_ewmaVol   +         (double)t.volume;
+         g_ultimoTickMsc = marco;
+         g_ticksNoUltimoMsc = noMarco;
+         return true;
+      }
+
+      if(capacidade >= MAX_TICKS)
+         return false;
+      capacidade = (uint)MathMin((double)capacidade * 2.0, (double)MAX_TICKS);
+   }
+}
+
+//+------------------------------------------------------------------+
+//| Incorpora cada negócio uma única vez ao fluxo                    |
+//+------------------------------------------------------------------+
+bool AtualizarFluxoTicks()
+{
+   if(g_ultimoTickMsc < 0 && !InicializarCursorTicks())
+      return false;
+
+   long ultimoMsc = g_ultimoTickMsc;
+   int quantidadeUltimoMsc = g_ticksNoUltimoMsc;
+   double ewmaSinal = g_ewmaSinal;
+   double ewmaVol = g_ewmaVol;
+   uint capacidade = LOTE_TICKS;
+
+   while(true)
+   {
+      long mscAntes = ultimoMsc;
+      int quantidadeAntes = quantidadeUltimoMsc;
+      MqlTick ticks[];
+      int copiados = CopyTicks(_Symbol, ticks, COPY_TICKS_TRADE, (ulong)ultimoMsc, capacidade);
+      if(copiados < 0)
+         return false;
+      if(copiados == 0)
+         break;
+
+      int ignorados = 0;
+      for(int i = 0; i < copiados; i++)
+      {
+         if(ticks[i].time_msc < ultimoMsc)
+            continue;
+         if(ticks[i].time_msc == ultimoMsc && ignorados < quantidadeUltimoMsc)
+         {
+            ignorados++;
+            continue;
+         }
+         if(ticks[i].time_msc > ultimoMsc)
+         {
+            ultimoMsc = ticks[i].time_msc;
+            quantidadeUltimoMsc = 0;
+         }
+         if(ticks[i].time_msc == ultimoMsc)
+            quantidadeUltimoMsc++;
+
+         double sinal = 0;
+         if((ticks[i].flags & TICK_FLAG_BUY)  != 0) sinal =  1.0;
+         if((ticks[i].flags & TICK_FLAG_SELL) != 0) sinal = -1.0;
+         if(sinal != 0 && ticks[i].volume > 0)
+         {
+            ewmaSinal = InpDecaiFluxo * ewmaSinal + sinal * (double)ticks[i].volume;
+            ewmaVol   = InpDecaiFluxo * ewmaVol   +         (double)ticks[i].volume;
+         }
+      }
+
+      if((uint)copiados < capacidade)
+         break;
+      if(ultimoMsc == mscAntes && quantidadeUltimoMsc == quantidadeAntes)
+      {
+         if(capacidade >= MAX_TICKS)
+            return false;
+         capacidade = (uint)MathMin((double)capacidade * 2.0, (double)MAX_TICKS);
       }
    }
+
+   g_ultimoTickMsc = ultimoMsc;
+   g_ticksNoUltimoMsc = quantidadeUltimoMsc;
+   g_ewmaSinal = ewmaSinal;
+   g_ewmaVol = ewmaVol;
+   return true;
+}
+
+//+------------------------------------------------------------------+
+void ProcessarEvento()
+{
+   if(!AtualizarFluxoTicks())
+   {
+      CancelarTodas();
+      AplicarRisco();
+      return;
+   }
    Recalcular();
+}
+
+//+------------------------------------------------------------------+
+void OnTimer()
+{
+   ProcessarEvento();
 }
 
 //+------------------------------------------------------------------+
@@ -136,7 +264,7 @@ void OnTick()
 void OnBookEvent(const string &simbolo)
 {
    if(simbolo == _Symbol)
-      Recalcular();
+      ProcessarEvento();
 }
 
 //+------------------------------------------------------------------+
@@ -204,6 +332,42 @@ void ZerarPosicao()
 }
 
 //+------------------------------------------------------------------+
+//| Aplica os limites de horário e de perda                           |
+//+------------------------------------------------------------------+
+bool AplicarRisco()
+{
+   MqlDateTime d;
+   TimeToStruct(TimeCurrent(), d);
+   int minutos = d.hour * 60 + d.min;
+
+   if(g_parado && d.day_of_year != g_diaParado)
+      g_parado = false;
+
+   if(minutos >= g_minFim)
+   {
+      CancelarTodas();
+      ZerarPosicao();
+      return false;
+   }
+   if(minutos < g_minIni || g_parado)
+   {
+      CancelarTodas();
+      return false;
+   }
+
+   if(ResultadoDia() <= -InpPerdaDiaria)
+   {
+      g_parado    = true;
+      g_diaParado = d.day_of_year;
+      CancelarTodas();
+      ZerarPosicao();
+      Print("Stop diário acionado. Robô parado até amanhã.");
+      return false;
+   }
+   return true;
+}
+
+//+------------------------------------------------------------------+
 //| Mantém UMA ordem limite do tipo pedido no preço desejado.        |
 //| preco <= 0 significa "não quero ordem deste lado".               |
 //+------------------------------------------------------------------+
@@ -256,36 +420,8 @@ void Recalcular()
       return;
    g_ultimo = agora;
 
-   //--- horário
-   MqlDateTime d;
-   TimeToStruct(TimeCurrent(), d);
-   int minutos = d.hour * 60 + d.min;
-
-   if(g_parado && d.day_of_year != g_diaParado)
-      g_parado = false; // novo dia, libera o robô
-
-   if(minutos >= g_minFim)
-   {
-      CancelarTodas();
-      ZerarPosicao();
+   if(!AplicarRisco())
       return;
-   }
-   if(minutos < g_minIni || g_parado)
-   {
-      CancelarTodas();
-      return;
-   }
-
-   //--- stop diário
-   if(ResultadoDia() <= -InpPerdaDiaria)
-   {
-      g_parado    = true;
-      g_diaParado = d.day_of_year;
-      CancelarTodas();
-      ZerarPosicao();
-      Print("Stop diário acionado. Robô parado até amanhã.");
-      return;
-   }
 
    //--- lê o book
    MqlBookInfo book[];
