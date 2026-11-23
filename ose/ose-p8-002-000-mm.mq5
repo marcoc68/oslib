@@ -20,9 +20,11 @@
 
 #include <Trade/Trade.mqh>
 #include <oslib/osc/Log.mqh>
+#include <oslib/osc/data/osc_db_mm.mqh>
 
 //--- Operação
 CTrade trade;
+osc_db_mm g_db;
 input group "Operação"
 input double InpLote           = 1;        // Lote por ordem (contratos)
 input double InpPosMax         = 1;        // Posição máxima comprada ou vendida
@@ -46,6 +48,7 @@ input double InpDecaiVolat     = 0.98;     // Memória da volatilidade
 input int    InpReajusteTicks  = 1;        // Só mexe na ordem se o preço mudar este nº de ticks
 input int    InpIntervaloMs    = 200;      // Intervalo mínimo entre recálculos (ms)
 input int    InpSpreadMaxTicks = 4;        // Se o spread passar disso, não cota
+input double InpTamanhoTick    = 1;        // Multiplica o tamnho do tick original
 
 //--- Saída
 input group "Saída"
@@ -84,6 +87,12 @@ int MinutosHM(string s)
 //+------------------------------------------------------------------+
 int OnInit()
 {
+   if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO)
+   {
+      Print("Este EA foi configurado para coletar dados somente em conta demo");
+      return INIT_FAILED;
+   }
+
    if(InpIntervaloMs <= 0)
    {
       Print("Intervalo de recálculo deve ser positivo");
@@ -96,7 +105,7 @@ int OnInit()
       return INIT_PARAMETERS_INCORRECT;
    }
 
-   g_tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE)*2;
+   g_tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE)*InpTamanhoTick;
    if(g_tick <= 0)
    {
       Print("Tick inválido para ", _Symbol);
@@ -117,6 +126,37 @@ int OnInit()
    trade.SetTypeFilling(ORDER_FILLING_RETURN); // padrão para ordens limite na B3
    g_minIni = MinutosHM(InpInicio);
    g_minFim = MinutosHM(InpFim);
+   string dbname = "ose_mm_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) + ".sqlite";
+   if(!g_db.OpenSession(dbname,
+                        _Symbol,
+                        AccountInfoString(ACCOUNT_SERVER),
+                        (long)AccountInfoInteger(ACCOUNT_LOGIN),
+                        EnumToString((ENUM_ACCOUNT_TRADE_MODE)AccountInfoInteger(ACCOUNT_TRADE_MODE)),
+                        InpMagic,
+                        InpLote,
+                        InpPosMax,
+                        InpTicksBook,
+                        InpLambda,
+                        InpAlpha,
+                        InpBeta,
+                        InpDecaiFluxo,
+                        InpK,
+                        InpCustoRT,
+                        InpMargem,
+                        InpFatorVolat,
+                        InpDecaiVolat,
+                        InpReajusteTicks,
+                        InpIntervaloMs,
+                        InpSpreadMaxTicks,
+                        InpTakeProfitTicks,
+                        InpInicio,
+                        InpFim,
+                        InpPerdaDiaria))
+   {
+      EventKillTimer();
+      MarketBookRelease(_Symbol);
+      return INIT_FAILED;
+   }
    return INIT_SUCCEEDED;
 }
 
@@ -124,8 +164,12 @@ int OnInit()
 void OnDeinit(const int reason)
 {
    EventKillTimer();
-   CancelarTodas();
-   MarketBookRelease(_Symbol);
+   if(g_db.SessionOpen())
+   {
+      CancelarTodas();
+      MarketBookRelease(_Symbol);
+      g_db.CloseSession(reason);
+   }
 }
 
 //+------------------------------------------------------------------+
@@ -265,6 +309,45 @@ void OnBookEvent(const string &simbolo)
 {
    if(simbolo == _Symbol)
       ProcessarEvento();
+}
+
+//+------------------------------------------------------------------+
+//| Registra execuções que alteram a posição líquida do símbolo      |
+//+------------------------------------------------------------------+
+void OnTradeTransaction(const MqlTradeTransaction& trans,
+                        const MqlTradeRequest& request,
+                        const MqlTradeResult& result)
+{
+   if(trans.type != TRADE_TRANSACTION_DEAL_ADD || trans.deal == 0)
+      return;
+   if(!HistoryDealSelect(trans.deal))
+   {
+      Print("Falha ao consultar o deal ", trans.deal, ": ", GetLastError());
+      return;
+   }
+
+   string symbol = HistoryDealGetString(trans.deal, DEAL_SYMBOL);
+   if(symbol != _Symbol)
+      return;
+
+   long dealMagic = HistoryDealGetInteger(trans.deal, DEAL_MAGIC);
+   g_db.InsertDeal(GetTickCount64(),
+                   HistoryDealGetInteger(trans.deal, DEAL_TIME_MSC),
+                   trans.deal,
+                   (ulong)HistoryDealGetInteger(trans.deal, DEAL_ORDER),
+                   (ulong)HistoryDealGetInteger(trans.deal, DEAL_POSITION_ID),
+                   symbol,
+                   dealMagic,
+                   HistoryDealGetInteger(trans.deal, DEAL_TYPE),
+                   HistoryDealGetInteger(trans.deal, DEAL_ENTRY),
+                   HistoryDealGetInteger(trans.deal, DEAL_REASON),
+                   HistoryDealGetDouble(trans.deal, DEAL_VOLUME),
+                   HistoryDealGetDouble(trans.deal, DEAL_PRICE),
+                   HistoryDealGetDouble(trans.deal, DEAL_PROFIT),
+                   HistoryDealGetDouble(trans.deal, DEAL_COMMISSION),
+                   HistoryDealGetDouble(trans.deal, DEAL_SWAP),
+                   HistoryDealGetDouble(trans.deal, DEAL_FEE),
+                   dealMagic == InpMagic ? 1 : 0);
 }
 
 //+------------------------------------------------------------------+
@@ -435,13 +518,10 @@ void Recalcular()
    double melhorAsk = DBL_MAX;
    for(int i = 0; i < n; i++)
    {
-      if(book[i].type == BOOK_TYPE_BUY) {
+      if(book[i].type == BOOK_TYPE_BUY)
          melhorBid = MathMax(melhorBid, book[i].price);
-      }else {
-         if(book[i].type == BOOK_TYPE_SELL) {
+      else if(book[i].type == BOOK_TYPE_SELL)
             melhorAsk = MathMin(melhorAsk, book[i].price);
-         }
-      }
    }
    if(melhorBid <= 0 || melhorAsk == DBL_MAX || melhorAsk <= melhorBid)
       return;
@@ -528,6 +608,26 @@ void Recalcular()
             precoAsk = 0;
       }
    }
+
+   g_db.InsertSample(TimeCurrent(),
+                     GetTickCount64(),
+                     melhorBid,
+                     melhorAsk,
+                     qb,
+                     qa,
+                     I,
+                     g_ewmaSinal,
+                     g_ewmaVol,
+                     F,
+                     mid,
+                     micro,
+                     justo,
+                     reserva,
+                     q,
+                     g_volat,
+                     delta,
+                     precoBid,
+                     precoAsk);
 
    //--- limite de inventário: só cota o lado que não estoura a posição máxima
    bool podeComprar = (q + InpLote <=  InpPosMax);
