@@ -677,7 +677,7 @@ public:
         limparSimulado(); // spread dentro das bandas: nenhuma entrada pendente
     }
 
-    bool coef_correlacao_ok(){ return ( m_coef_correlacao >= m_param.ea_coef_correlacao_min ); }
+    bool coef_correlacao_ok(){ return m_coef_correlacao >= MathAbs(m_param.ea_coef_correlacao_min); }
 
     bool spread_operacional_ok(){ return spread_operacional_medio_ok() && spread_operacional_instantaneo_ok() && tamanho_desvio_padrao_spread_ok(); }
 
@@ -755,24 +755,24 @@ public:
             // spread acima da media : vende ativo1 e compra ativo2
 
             // esse aqui eh da teoria
-            // tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY  : ORDER_TYPE_SELL;
-            // tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY ;
+            tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY  : ORDER_TYPE_SELL;
+            tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY ;
 
             // aqui toh apostando que vai dar ruim, kkk
-            tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL: ORDER_TYPE_BUY;
-            tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL ;
+            // tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL: ORDER_TYPE_BUY;
+            // tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL ;
         }else{
             // correlacao negativa:
             // spread abaixo da media: compra ambos os ativos
             // spread acima da media : vende ambos os ativos
 
             // esse aqui eh da teoria
-            // tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
-            // tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+            tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
+            tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_BUY : ORDER_TYPE_SELL;
 
             // aqui toh apostando que vai dar ruim, kkk
-            tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
-            tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+            // tipo1 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+            // tipo2 = (direcao==PAR_LONG_SPREAD) ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
         }
 
         if( !enviarMercado( m_nm_symb1, tipo1, m_volume1 ) ){
@@ -885,10 +885,7 @@ public:
         // 3. retorno do spread a media, ou ateh DESVIOS_SAIDA de distancia dela...
         //    entramos vendidos no spread acima da media: saimos quando ele cai ateh o alvo.
         //    entramos comprados no spread abaixo da media: saimos quando ele sobe ateh o alvo.
-        double alvo = alvoDeSaida();
-
-        if( ( m_estado == PAR_SHORT_SPREAD && m_spread_atu <= alvo ) ||
-            ( m_estado == PAR_LONG_SPREAD  && m_spread_atu >= alvo ) ){
+        if( jahNoAlvoDeSaida(m_estado) ){
             string motivo = (m_param.ea_desvios_saida > 0)
                           ? "spread " + DoubleToString(m_spread_atu,8) + " alcancou o alvo " +
                             DoubleToString(alvo,8) + " (" + DoubleToString(m_param.ea_desvios_saida,2) +

@@ -25,8 +25,12 @@ input int            EA_QTD_PARES_A_OPERAR  = 8         ; //QTD_PARES_A_OPERAR q
 input string         EA_SYMBOL_1            = TERMINAL  ; //SYMBOL_1 primeiro ativo do par (p1 do spread)
 input string         EA_SYMBOL_2            = BUSCAR_PAR; //SYMBOL_2 segundo  ativo do par (p2 do spread)
 input double         EA_COEF_CORRELACAO_MIN = 0.75      ; //COEF_CORRELACAO_MIN coeficiente de correlacao minimo entre os dois ativos para operar
-input string         EA_SYMBOLS_CANDIDATES1  = "EURUSD,GBPUSD,USDCHF,USDJPY,USDCAD,AUDUSD"; //SYMBOLS_CANDIDATES1 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
-input string         EA_SYMBOLS_CANDIDATES2  = "AUDNZD,AUDCAD,AUDCHF,AUDJPY,CHFJPY,EURGBP,EURAUD,EURJPY,EURCHF,EURNZD,EURCAD,GBPCHF,GBPJPY,GBPAUD,GBPCAD,GBPNZD,NZDCAD,NZDCHF,NZDJPY,NZDUSD,USDSGD"; //SYMBOLS_CANDIDATES2 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
+
+input string         EA_SYMBOLS_CANDIDATES1  = "WDOZ26"; //SYMBOLS_CANDIDATES1 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
+input string         EA_SYMBOLS_CANDIDATES2  = "WDOF27"; //SYMBOLS_CANDIDATES2 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
+
+//input string         EA_SYMBOLS_CANDIDATES1  = "EURUSD,GBPUSD,USDCHF,USDJPY,USDCAD,AUDUSD"; //SYMBOLS_CANDIDATES1 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
+//input string         EA_SYMBOLS_CANDIDATES2  = "AUDNZD,AUDCAD,AUDCHF,AUDJPY,CHFJPY,EURGBP,EURAUD,EURJPY,EURCHF,EURNZD,EURCAD,GBPCHF,GBPJPY,GBPAUD,GBPCAD,GBPNZD,NZDCAD,NZDCHF,NZDJPY,NZDUSD,USDSGD"; //SYMBOLS_CANDIDATES2 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
 
 //input string         EA_SYMBOLS_CANDIDATES1   = "AUDCAD,AUDCHF,AUDJPY,AUDNZD,AUDSGD,AUDUSD,CADCHF,CADJPY,CHFJPY,CHFSGD,EURAUD,EURCAD,EURCHF,EURDKK,EURGBP,EURHKD,EURJPY,EURNOK,EURNZD,EURPLN,EURSEK,EURSGD,EURTRY,EURUSD,EURZAR,GBPAUD,GBPCAD,GBPCHF,GBPDKK,GBPJPY"; //SYMBOLS_CANDIDATES1 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
 //input string         EA_SYMBOLS_CANDIDATES2   = "GBPNOK,GBPNZD,GBPSEK,GBPSGD,GBPTRY,GBPUSD,NOKJPY,NOKSEK";//,NZDCAD";//,NZDCHF,NZDJPY,NZDUSD,SEKJPY,SGDJPY,USDCAD,USDCHF,USDCNH,USDCZK,USDDKK,USDHKD,USDHUF,USDJPY,USDMXN,USDNOK,USDPLN,USDSEK,USDSGD,USDTHB,USDTRY,USDZAR"; //SYMBOLS_CANDIDATES2 lista de ativos candidatos a formar par com SYMBOL_1. separados por ','
@@ -284,10 +288,10 @@ void showTela(){
 
     // depois mostra os pares que estao aptos a operar, mas ainda nao abriram posicao.
     for(uint i = 0; i < m_qtd_pares; i++){
-        if(  m_vet_pares[i].strategy.getEstado() == PAR_FLAT &&
-             // m_vet_pares[i].strategy.coef_correlacao_ok() &&
-             m_vet_pares[i].strategy.parCointegrado() &&
-             m_vet_pares[i].strategy.spread_operacional_ok()
+        if(   m_vet_pares[i].strategy.getEstado() == PAR_FLAT
+        // && m_vet_pares[i].strategy.coef_correlacao_ok()
+           // && m_vet_pares[i].strategy.parCointegrado()
+           // && m_vet_pares[i].strategy.spread_operacional_ok()
           ){
             str_show_tela += linhaTela(m_vet_pares[i]) + "\n";
             if(++qtd > 30) break;
