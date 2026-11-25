@@ -164,7 +164,8 @@ bool InicializarMercado() {
 
 //+------------------------------------------------------------------+
 bool AbrirSessaoColeta() {
-   string dbname = "ose_mm_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN)) + ".sqlite";
+   string dbname = "ose_mm_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
+                   + "_" + _Symbol + ".sqlite";
    return g_db.OpenSession(dbname,
                            _Symbol,
                            AccountInfoString(ACCOUNT_SERVER),
@@ -387,6 +388,7 @@ void AtualizarPainelConta()
    string painel = "Conta: "
                  + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
                  + " - " + AccountInfoString(ACCOUNT_SERVER)
+                 + "\nSímbolo: " + _Symbol
                  + "\nTarifas do dia: ";
    if(g_saldoDiario.resumoIndisponivel()) {
       painel += "indisponível\nQtd contratos no dia: indisponível"

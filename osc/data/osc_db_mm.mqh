@@ -118,6 +118,9 @@ public:
    {
       if(!create_or_open(dbname))
          return false;
+      ResetLastError();
+      if(!DatabaseExecute(m_db, "PRAGMA busy_timeout=1000"))
+         Print(__FUNCTION__, " não foi possível configurar busy_timeout: ", GetLastError());
       if(!CreateTables())
       {
          close();

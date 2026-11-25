@@ -124,6 +124,8 @@ private:
       datetime horario = (datetime)HistoryDealGetInteger(ticket, DEAL_TIME);
       if(InicioDoDia(horario) != m_inicioDia)
          return true;
+      if(HistoryDealGetString(ticket, DEAL_SYMBOL) != m_simbolo)
+         return true;
 
       osc_deal_saldo_diario deal;
       CalcularContribuicao(ticket, deal);
@@ -207,6 +209,9 @@ public:
       RemoverDeal(ticket);
       if(m_estado == OSC_SALDO_DIARIO_INDISPONIVEL)
          return false;
+
+      if(HistoryDealGetString(ticket, DEAL_SYMBOL) != m_simbolo)
+         return true;
 
       datetime horario = (datetime)HistoryDealGetInteger(ticket, DEAL_TIME);
       if(InicioDoDia(horario) != m_inicioDia)
