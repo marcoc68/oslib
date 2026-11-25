@@ -24,6 +24,7 @@
 #include <Trade/Trade.mqh>
 #include <oslib/osc/Log.mqh>
 #include <oslib/osc/data/osc_db_mm.mqh>
+#include <oslib/osc/osc_saldo_diario.mqh>
 
 //--- Operação
 CTrade trade;
@@ -56,7 +57,7 @@ input double InpTamanhoTick    = 1;        // TamanhoTick:Multiplica o tamnho do
 
 //--- Saída
 input group "Saída"
-input int    InpTakeProfitTicks = 0;      // Limite do take profit em pontos; 0 desativa
+input int    InpTakeProfitTicks = 0;      // Limite do take profit em ticks de trabalho; 0 desativa
 
 //--- Horário e risco
 input group "Horário e risco"
@@ -100,26 +101,7 @@ struct DadosCotacao
    double precoAsk;
 };
 
-struct ResumoDiaConta{
-   int quantidadeDeals;
-   double tarifas;
-   double saldoLiquido;
-   double resultadoEa;
-};
-
-struct DealAcumulado{
-   ulong ticket;
-   int quantidadeDeals;
-   double tarifas;
-   double saldoLiquido;
-   double resultadoEa;
-};
-
-ResumoDiaConta g_resumoDia;
-DealAcumulado g_dealsDia[];
-datetime g_inicioDiaResumo = 0;
-int g_estadoResumoDia = 0; // 1 = disponível, 2 = incompleto, -1 = indisponível
-string g_avisoResumoDia = "";
+osc_saldo_diario g_saldoDiario;
 
 //+------------------------------------------------------------------+
 int MinutosHM(string s)
@@ -136,13 +118,20 @@ int ValidarParametrosInicializacao()
       return INIT_FAILED;
    }
 
+   ENUM_ACCOUNT_MARGIN_MODE modoMargem = (ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE);
+   if(modoMargem != ACCOUNT_MARGIN_MODE_RETAIL_NETTING
+      && modoMargem != ACCOUNT_MARGIN_MODE_EXCHANGE) {
+      Print("Este EA requer uma conta netting ou exchange; contas hedging não são suportadas");
+      return INIT_FAILED;
+   }
+
    if(InpIntervaloMs <= 0) {
       Print("Intervalo de recálculo deve ser positivo");
       return INIT_PARAMETERS_INCORRECT;
    }
 
    if(InpTakeProfitTicks < 0) {
-      Print("Take profit em pontos não pode ser negativo");
+      Print("Take profit em ticks de trabalho não pode ser negativo");
       return INIT_PARAMETERS_INCORRECT;
    }
 
@@ -216,7 +205,8 @@ int OnInit() {
    trade.SetTypeFilling(ORDER_FILLING_RETURN); // padrão para ordens limite na B3
    g_minIni = MinutosHM(InpInicio);
    g_minFim = MinutosHM(InpFim);
-   CarregarResumoDiaInicial();
+   g_saldoDiario.Configurar(_Symbol, InpMagic, TARIFA);
+   g_saldoDiario.CarregarInicial();
    if(!AbrirSessaoColeta()) {
       EventKillTimer();
       MarketBookRelease(_Symbol);
@@ -363,158 +353,24 @@ void ProcessarEvento() {
 }
 
 //+------------------------------------------------------------------+
-datetime InicioDoDia(datetime horario) {
-   return StringToTime(TimeToString(horario, TIME_DATE));
-}
-
-//+------------------------------------------------------------------+
-void InvalidarResumoDia(string motivo){
-   if(g_estadoResumoDia != -1) Print("Resumo diário indisponível: ", motivo);
-   g_estadoResumoDia = -1;
-}
-
-//+------------------------------------------------------------------+
-int IndiceDealAcumulado(ulong ticket) {
-   for(int i = 0; i < ArraySize(g_dealsDia); i++) {
-      if(g_dealsDia[i].ticket == ticket) return i;
-   }
-   return -1;
-}
-
-//+------------------------------------------------------------------+
-void SubtrairDealAcumulado(int indice){
-   g_resumoDia.quantidadeDeals -= g_dealsDia[indice].quantidadeDeals;
-   g_resumoDia.tarifas -= g_dealsDia[indice].tarifas;
-   g_resumoDia.saldoLiquido -= g_dealsDia[indice].saldoLiquido;
-   g_resumoDia.resultadoEa -= g_dealsDia[indice].resultadoEa;
-}
-
-//+------------------------------------------------------------------+
-void RemoverDealAcumulado(ulong ticket){
-   int indice = IndiceDealAcumulado(ticket);
-   if(indice < 0)
-      return;
-
-   SubtrairDealAcumulado(indice);
-   int quantidade = ArraySize(g_dealsDia);
-   for(int i = indice; i < quantidade - 1; i++)
-      g_dealsDia[i] = g_dealsDia[i + 1];
-   if(ArrayResize(g_dealsDia, quantidade - 1) < 0)
-      InvalidarResumoDia("não foi possível ajustar o cache de deals");
-}
-
-//+------------------------------------------------------------------+
-bool AtualizarDealAcumulado(ulong ticket){
-   RemoverDealAcumulado(ticket);
-   if(g_estadoResumoDia == -1) return false;
-
-   datetime horario = (datetime)HistoryDealGetInteger(ticket, DEAL_TIME);
-   if(InicioDoDia(horario) != g_inicioDiaResumo)
-      return true;
-
-   DealAcumulado deal;
-   CalcularContribuicaoDeal(ticket, deal);
-   return AcrescentarDealAcumulado(deal);
-}
-
-//+------------------------------------------------------------------+
-bool AcumularDealInicial(ulong ticket){
-   datetime horario = (datetime)HistoryDealGetInteger(ticket, DEAL_TIME);
-   if(InicioDoDia(horario) != g_inicioDiaResumo)
-      return true;
-
-   DealAcumulado deal;
-   CalcularContribuicaoDeal(ticket, deal);
-   return AcrescentarDealAcumulado(deal);
-}
-
-//+------------------------------------------------------------------+
-void CalcularContribuicaoDeal(ulong ticket, DealAcumulado &deal){
-   long tipo = HistoryDealGetInteger(ticket, DEAL_TYPE);
-   long magic = HistoryDealGetInteger(ticket, DEAL_MAGIC);
-   string simbolo = HistoryDealGetString(ticket, DEAL_SYMBOL);
-   double volume = HistoryDealGetDouble(ticket, DEAL_VOLUME);
-   double lucro = HistoryDealGetDouble(ticket, DEAL_PROFIT);
-   double comissao = HistoryDealGetDouble(ticket, DEAL_COMMISSION);
-   double swap = HistoryDealGetDouble(ticket, DEAL_SWAP);
-   double tarifaServidor = HistoryDealGetDouble(ticket, DEAL_FEE);
-
-   deal.ticket = ticket;
-   deal.quantidadeDeals = (tipo == DEAL_TYPE_BUY || tipo == DEAL_TYPE_SELL) ? 1 : 0;
-   deal.tarifas = 0;
-   if(deal.quantidadeDeals > 0)
-      deal.tarifas = TARIFA * volume / 2.0 - (comissao + tarifaServidor);
-   deal.saldoLiquido = deal.quantidadeDeals > 0 ? lucro + swap - deal.tarifas : 0;
-   deal.resultadoEa = 0;
-   if(simbolo == _Symbol && magic == InpMagic)
-      deal.resultadoEa = deal.quantidadeDeals > 0
-                         ? deal.saldoLiquido
-                         : lucro + comissao + swap + tarifaServidor;
-}
-
-//+------------------------------------------------------------------+
-bool AcrescentarDealAcumulado(DealAcumulado &deal){
-   int quantidade = ArraySize(g_dealsDia);
-   if(ArrayResize(g_dealsDia, quantidade + 1) < 0){
-      InvalidarResumoDia("não foi possível ampliar o cache de deals");
-      return false;
-   }
-   g_dealsDia[quantidade] = deal;
-   g_resumoDia.quantidadeDeals += deal.quantidadeDeals;
-   g_resumoDia.tarifas += deal.tarifas;
-   g_resumoDia.saldoLiquido += deal.saldoLiquido;
-   g_resumoDia.resultadoEa += deal.resultadoEa;
-   return true;
-}
-
-//+------------------------------------------------------------------+
-bool CarregarResumoDiaInicial(){
-   datetime agora = TimeCurrent();
-   g_inicioDiaResumo = InicioDoDia(agora);
-   g_resumoDia.quantidadeDeals = 0;
-   g_resumoDia.tarifas = 0;
-   g_resumoDia.saldoLiquido = 0;
-   g_resumoDia.resultadoEa = 0;
-   g_avisoResumoDia = "";
-   ArrayResize(g_dealsDia, 0);
-   g_estadoResumoDia = 0;
-
-   if(!HistorySelect(g_inicioDiaResumo, agora)) {
-      InvalidarResumoDia("falha ao carregar o histórico na inicialização");
-      return false;
-   }
-
-   int quantidade = HistoryDealsTotal();
-   for(int i = 0; i < quantidade; i++) {
-      ulong ticket = HistoryDealGetTicket(i);
-      if(ticket == 0 || !AcumularDealInicial(ticket))
-      {
-         InvalidarResumoDia("falha ao acumular o histórico inicial");
-         return false;
-      }
-   }
-
-   g_estadoResumoDia = 1;
-   return true;
-}
-
-//+------------------------------------------------------------------+
 void AtualizarDiaResumo() {
-   datetime inicioDiaAtual = InicioDoDia(TimeCurrent());
-   if(inicioDiaAtual == g_inicioDiaResumo) return;
+   g_saldoDiario.AtualizarDia();
+}
 
-   if(ArrayResize(g_dealsDia, 0) < 0)
-      InvalidarResumoDia("não foi possível zerar o cache na virada do dia");
-   g_resumoDia.quantidadeDeals = 0;
-   g_resumoDia.tarifas = 0;
-   g_resumoDia.saldoLiquido = 0;
-   g_resumoDia.resultadoEa = 0;
-   g_inicioDiaResumo = inicioDiaAtual;
-   if(g_estadoResumoDia == 2)
+//+------------------------------------------------------------------+
+string formatarQuantidadeContratos(double quantidade)
+{
+   string texto = DoubleToString(quantidade, 8);
+   int separadorDecimal = StringFind(texto, ".");
+   if(separadorDecimal >= 0)
    {
-      g_estadoResumoDia = 1;
-      g_avisoResumoDia = "";
+      while(StringLen(texto) > separadorDecimal + 1 &&
+            StringSubstr(texto, StringLen(texto) - 1, 1) == "0")
+         texto = StringSubstr(texto, 0, StringLen(texto) - 1);
+      if(StringSubstr(texto, StringLen(texto) - 1, 1) == ".")
+         texto = StringSubstr(texto, 0, StringLen(texto) - 1);
    }
+   return texto;
 }
 
 //+------------------------------------------------------------------+
@@ -532,20 +388,19 @@ void AtualizarPainelConta()
                  + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
                  + " - " + AccountInfoString(ACCOUNT_SERVER)
                  + "\nTarifas do dia: ";
-   if(g_estadoResumoDia == -1)
-   {
-      painel += "indisponível\nQtd deals no dia: indisponível"
+   if(g_saldoDiario.resumoIndisponivel()) {
+      painel += "indisponível\nQtd contratos no dia: indisponível"
               + "\nSaldo líquido das transações do dia: indisponível";
    }
    else
    {
-      painel += DoubleToString(g_resumoDia.tarifas, 2) + " " + moeda
-              + "\nQtd deals no dia: " + IntegerToString(g_resumoDia.quantidadeDeals)
+      painel += DoubleToString(g_saldoDiario.Tarifas(), 2) + " " + moeda
+              + "\nQtd contratos no dia: " + formatarQuantidadeContratos(g_saldoDiario.quantidadeContratos())
               + "\nSaldo líquido das transações do dia: "
-              + DoubleToString(g_resumoDia.saldoLiquido, 2) + " " + moeda;
+              + DoubleToString(g_saldoDiario.SaldoLiquido(), 2) + " " + moeda;
    }
-   if(g_avisoResumoDia != "")
-      painel += "\n" + g_avisoResumoDia;
+   if(g_saldoDiario.Aviso() != "")
+      painel += "\n" + g_saldoDiario.Aviso();
 
    painel += "\nMargem disponível: "
            + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) + " " + moeda
@@ -578,10 +433,10 @@ void OnTradeTransaction(const MqlTradeTransaction& trans,
                         const MqlTradeResult& result){
    AtualizarDiaResumo();
    if(trans.deal == 0) return;
-   if(g_estadoResumoDia == -1) return;
+   if(g_saldoDiario.resumoIndisponivel()) return;
 
    if(trans.type == TRADE_TRANSACTION_DEAL_DELETE){
-      RemoverDealAcumulado(trans.deal);
+      g_saldoDiario.RemoverDeal(trans.deal);
       return;
    }
 
@@ -591,16 +446,12 @@ void OnTradeTransaction(const MqlTradeTransaction& trans,
    ResetLastError();
    if(!HistoryDealSelect(trans.deal)) {
       int erro = GetLastError();
-      g_estadoResumoDia = 2;
-      g_avisoResumoDia = "Resumo incompleto: falha ao consultar o deal "
-                         + IntegerToString((long)trans.deal)
-                         + " (erro " + IntegerToString(erro) + ")";
-      Print(g_avisoResumoDia);
+      g_saldoDiario.RegistrarFalhaConsulta(trans.deal, erro);
       g_ultimaAtualizacaoPainel = 0;
       AtualizarPainelConta();
       return;
    }
-   if(!AtualizarDealAcumulado(trans.deal))  return;
+   if(!g_saldoDiario.AtualizarDealSelecionado(trans.deal)) return;
 
    if(trans.type == TRADE_TRANSACTION_DEAL_ADD) RegistrarDeal(trans.deal);
 }
@@ -612,6 +463,10 @@ void RegistrarDeal(ulong deal){
       return;
 
    long dealMagic = HistoryDealGetInteger(deal, DEAL_MAGIC);
+   long dealType = HistoryDealGetInteger(deal, DEAL_TYPE);
+   double volume = HistoryDealGetDouble(deal, DEAL_VOLUME);
+   double fee = HistoryDealGetDouble(deal, DEAL_FEE)
+                - g_saldoDiario.TarifaAdicionalDeal(dealType, volume);
    g_db.InsertDeal(GetTickCount64(),
                    HistoryDealGetInteger(deal, DEAL_TIME_MSC),
                    deal,
@@ -619,21 +474,21 @@ void RegistrarDeal(ulong deal){
                    (ulong)HistoryDealGetInteger(deal, DEAL_POSITION_ID),
                    symbol,
                    dealMagic,
-                   HistoryDealGetInteger(deal, DEAL_TYPE),
+                   dealType,
                    HistoryDealGetInteger(deal, DEAL_ENTRY),
                    HistoryDealGetInteger(deal, DEAL_REASON),
-                   HistoryDealGetDouble(deal, DEAL_VOLUME),
+                   volume,
                    HistoryDealGetDouble(deal, DEAL_PRICE),
                    HistoryDealGetDouble(deal, DEAL_PROFIT),
                    HistoryDealGetDouble(deal, DEAL_COMMISSION),
                    HistoryDealGetDouble(deal, DEAL_SWAP),
-                   HistoryDealGetDouble(deal, DEAL_FEE),
+                   fee,
                    dealMagic == InpMagic ? 1 : 0);
 }
 
 //+------------------------------------------------------------------+
 double ResultadoDia(){
-   double resultado = g_resumoDia.resultadoEa;
+   double resultado = g_saldoDiario.ResultadoEa();
    if(PositionSelect(_Symbol))
       resultado += PositionGetDouble(POSITION_PROFIT) + InpCustoRT;
    return resultado;
@@ -667,6 +522,24 @@ void CancelarTodas(){
 }
 
 //+------------------------------------------------------------------+
+bool retcodeTradeAceito(bool resultado,
+                        string operacao,
+                        ulong ticket=0,
+                        uint retcodeEsperado=TRADE_RETCODE_DONE){
+   uint retcode = trade.ResultRetcode();
+   if(resultado && (retcode == TRADE_RETCODE_DONE
+                    || retcode == TRADE_RETCODE_NO_CHANGES
+                    || retcode == retcodeEsperado))
+      return true;
+
+   Print("Operação não confirmada ao ", operacao,
+         ticket > 0 ? " ordem " + IntegerToString((long)ticket) : "",
+         ". Retcode ", retcode, ": ",
+         trade.ResultRetcodeDescription());
+   return false;
+}
+
+//+------------------------------------------------------------------+
 void ZerarPosicao(){
    if(PositionSelect(_Symbol))  trade.PositionClose(_Symbol);
 }
@@ -693,7 +566,7 @@ bool AplicarRisco(){
       return false;
    }
 
-   if(g_estadoResumoDia == -1) {
+   if(g_saldoDiario.resumoIndisponivel()) {
       CancelarTodas();
       return false;
    }
@@ -713,9 +586,10 @@ bool AplicarRisco(){
 //| Mantém UMA ordem limite do tipo pedido no preço desejado.        |
 //| preco <= 0 significa "não quero ordem deste lado".               |
 //+------------------------------------------------------------------+
-void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco){
+void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao){
    ulong  ticket     = 0;
    double precoAtual = 0;
+   double volumePendente = 0;
 
    for(int i = OrdersTotal() - 1; i >= 0; i--) {
       ulong tk = OrderGetTicket(i);
@@ -723,25 +597,57 @@ void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco){
       if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
       if(OrderGetInteger(ORDER_MAGIC) != InpMagic) continue;
       if((ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE) != tipo) continue;
-      ticket     = tk;
-      precoAtual = OrderGetDouble(ORDER_PRICE_OPEN);
-      break;
+
+      double volumeOrdem = OrderGetDouble(ORDER_VOLUME_CURRENT);
+      if(ticket == 0) {
+         ticket          = tk;
+         precoAtual      = OrderGetDouble(ORDER_PRICE_OPEN);
+         volumePendente += volumeOrdem;
+      } else if(!retcodeTradeAceito(trade.OrderDelete(tk), "cancelar ordem duplicada", tk)) {
+         volumePendente += volumeOrdem;
+      }
    }
 
    if(preco <= 0) {
-      if(ticket > 0) trade.OrderDelete(ticket);
+      if(ticket > 0)
+         retcodeTradeAceito(trade.OrderDelete(ticket), "cancelar cotação", ticket);
       return;
    }
 
    preco = NormalizeDouble(preco, _Digits);
 
    if(ticket == 0) {
+      double exposicaoProjetada = tipo == ORDER_TYPE_BUY_LIMIT
+                                  ? posicao + InpLote
+                                  : posicao - InpLote;
+      if(tipo == ORDER_TYPE_BUY_LIMIT && exposicaoProjetada > InpPosMax + 1e-9)
+         return;
+      if(tipo == ORDER_TYPE_SELL_LIMIT && exposicaoProjetada < -InpPosMax - 1e-9)
+         return;
+
       if(tipo == ORDER_TYPE_BUY_LIMIT)
-         trade.BuyLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM");
+         retcodeTradeAceito(trade.BuyLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
+                            "enviar compra limitada",
+                            0,
+                            TRADE_RETCODE_PLACED);
       else
-         trade.SellLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM");
-   } else if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9) {
-      trade.OrderModify(ticket, preco, 0, 0, ORDER_TIME_DAY, 0);
+         retcodeTradeAceito(trade.SellLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
+                            "enviar venda limitada",
+                            0,
+                            TRADE_RETCODE_PLACED);
+   } else {
+      double exposicaoProjetada = tipo == ORDER_TYPE_BUY_LIMIT
+                                  ? posicao + volumePendente
+                                  : posicao - volumePendente;
+      if((tipo == ORDER_TYPE_BUY_LIMIT && exposicaoProjetada > InpPosMax + 1e-9)
+         || (tipo == ORDER_TYPE_SELL_LIMIT && exposicaoProjetada < -InpPosMax - 1e-9)) {
+         retcodeTradeAceito(trade.OrderDelete(ticket), "cancelar cotação por limite de posição", ticket);
+         return;
+      }
+
+      if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9)
+         retcodeTradeAceito(trade.OrderModify(ticket, preco, 0, 0, ORDER_TIME_DAY, 0),
+                            "alterar cotação", ticket);
    }
 }
 
@@ -871,9 +777,11 @@ void RegistrarAmostra(DadosCotacao &cotacao){
 //+------------------------------------------------------------------+
 void AtualizarOrdensPorInventario(DadosCotacao &cotacao){
    AtualizarOrdem(ORDER_TYPE_BUY_LIMIT,
-                  cotacao.posicao + InpLote <= InpPosMax ? cotacao.precoBid : 0);
+                  cotacao.precoBid,
+                  cotacao.posicao);
    AtualizarOrdem(ORDER_TYPE_SELL_LIMIT,
-                  cotacao.posicao - InpLote >= -InpPosMax ? cotacao.precoAsk : 0);
+                  cotacao.precoAsk,
+                  cotacao.posicao);
 }
 
 //+------------------------------------------------------------------+
