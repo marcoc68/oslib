@@ -42,3 +42,12 @@ FASE 3
 
 SUPORTE A ATIVOS INVERSAMENTE CORRELACIONADOS (ver estudo abaixo)
 =================================================================
+
+
+===============================
+ose-p8-002-000-mm.mq5
+===============================
+- Se houver posição aberta, não deve abrir mão de colocar a transação na perna opesta, mesmo que o spread esteja fora da faixa permitida.
+
+- Quando o EA é iniciado na plataforma sem algotrading habilitado, só funciona de retirar do gráfico e colocar novamente. Verifique se tem como fazer a verificação no OnInit. Assim bastaria recarregar os parâmetros e ele começaria a funcionar sem sair do gráfico.
+- O EA gravar somente o custo informado pela corretora na transação (comission e fee). Se a corretora não informar, fica gravado o custo zero.

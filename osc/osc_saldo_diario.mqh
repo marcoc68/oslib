@@ -12,6 +12,7 @@ struct osc_deal_saldo_diario
    int quantidadeDeals;
    double quantidadeContratos;
    double tarifas;
+   double pedagio;
    double saldoLiquido;
    double resultadoEa;
 };
@@ -30,9 +31,11 @@ private:
    string m_simbolo;
    long m_magic;
    double m_tarifa;
+   double m_pedagio;
    int m_quantidadeDeals;
    double m_quantidadeContratos;
    double m_tarifas;
+   double m_pedagios;
    double m_saldoLiquido;
    double m_resultadoEa;
    osc_deal_saldo_diario m_deals[];
@@ -66,6 +69,7 @@ private:
       m_quantidadeDeals -= m_deals[indice].quantidadeDeals;
       m_quantidadeContratos -= m_deals[indice].quantidadeContratos;
       m_tarifas -= m_deals[indice].tarifas;
+      m_pedagios -= m_deals[indice].pedagio;
       m_saldoLiquido -= m_deals[indice].saldoLiquido;
       m_resultadoEa -= m_deals[indice].resultadoEa;
    }
@@ -85,6 +89,9 @@ private:
       deal.quantidadeDeals = (tipo == DEAL_TYPE_BUY || tipo == DEAL_TYPE_SELL) ? 1 : 0;
       deal.quantidadeContratos = deal.quantidadeDeals > 0 ? volume / 2.0 : 0;
       deal.tarifas = 0;
+      deal.pedagio = deal.quantidadeDeals > 0 && magic == m_magic
+                     ? m_pedagio * volume / 2.0
+                     : 0;
       if(deal.quantidadeDeals > 0)
          deal.tarifas = TarifaAdicionalDeal(tipo, volume) - (comissao + tarifaServidor);
       deal.saldoLiquido = deal.quantidadeDeals > 0 ? lucro + swap - deal.tarifas : 0;
@@ -114,6 +121,7 @@ private:
       m_quantidadeDeals += deal.quantidadeDeals;
       m_quantidadeContratos += deal.quantidadeContratos;
       m_tarifas += deal.tarifas;
+      m_pedagios += deal.pedagio;
       m_saldoLiquido += deal.saldoLiquido;
       m_resultadoEa += deal.resultadoEa;
       return true;
@@ -133,11 +141,12 @@ private:
    }
 
 public:
-   void Configurar(string simbolo, long magic, double tarifa)
+   void Configurar(string simbolo, long magic, double tarifa, double pedagio = 0.0)
    {
       m_simbolo = simbolo;
       m_magic = magic;
       m_tarifa = tarifa;
+      m_pedagio = pedagio;
    }
 
    double TarifaAdicionalDeal(long tipo, double volume)
@@ -154,6 +163,7 @@ public:
       m_quantidadeDeals = 0;
       m_quantidadeContratos = 0;
       m_tarifas = 0;
+      m_pedagios = 0;
       m_saldoLiquido = 0;
       m_resultadoEa = 0;
       m_aviso = "";
@@ -194,6 +204,7 @@ public:
       m_quantidadeDeals = 0;
       m_quantidadeContratos = 0;
       m_tarifas = 0;
+      m_pedagios = 0;
       m_saldoLiquido = 0;
       m_resultadoEa = 0;
       m_inicioDia = inicioDiaAtual;
@@ -280,6 +291,11 @@ public:
    double Tarifas()
    {
       return m_tarifas;
+   }
+
+   double Pedagios()
+   {
+      return m_pedagios;
    }
 
    double SaldoLiquido()

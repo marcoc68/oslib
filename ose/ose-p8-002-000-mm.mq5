@@ -5,7 +5,7 @@
 //| Requisitos:                                                      |
 //|  - Conta NETTING (padrão da B3)                                  |
 //|  - Rodar no gráfico do contrato vigente (ex.: WINZ26)            |
-//|  - Testar em CONTA DEMO: o book não funciona no Strategy Tester  |
+//|  - Validar inicialmente em conta demo: sem book no Tester        |
 //|                                                                  |
 //| Valores iniciais sugeridos (ajuste com seus dados):              |
 //|                WIN   WDO   MES   MNQ                                     |
@@ -18,8 +18,14 @@
 //| SpreadMaxTicks 4     4     3     3                                       |
 //+------------------------------------------------------------------+
 #property copyright "Market Maker preco justo"
-#property version   "1.00"
+#property version   "1.04"
 #property strict
+
+#define MM_EA_VERSION "1.04"
+#define MM_EMA_PERIOD 20
+#define MM_ATR_PERIOD 14
+#define MM_EMA_SLOPE_BARS 3
+#define MM_HEALTH_INTERVAL_MS 1000
 
 #include <Trade/Trade.mqh>
 #include <oslib/osc/Log.mqh>
@@ -55,6 +61,18 @@ input int    InpIntervaloMs    = 200;      // IntervaloMs:Intervalo mínimo entr
 input int    InpSpreadMaxTicks = 3;        // SpreadMaxTicks:Se o spread passar disso, não cota
 input double InpTamanhoTick    = 1;        // TamanhoTick:Multiplica o tamnho do tick original
 
+enum ENUM_MM_QUEUE_PENALTY_UNIT
+{
+   MM_PENALTY_PER_CONTRACT = 1
+};
+
+input group "Premissas de análise"
+input double InpPedagioFila = 0.0; // Pedágio por contrato, deduzido do saldo do painel e gravado no SQLite
+
+input group "Banco de dados"
+input bool InpGravarSessaoBanco = false; // Grava a sessão e os eventos no SQLite
+input string InpPrefixoAtivo = ""; // Vazio usa os três primeiros caracteres do símbolo
+
 //--- Saída
 input group "Saída"
 input int    InpTakeProfitTicks = 0;      // Limite do take profit em ticks de trabalho; 0 desativa
@@ -73,15 +91,41 @@ double g_volat      = 0;     // volatilidade recente do preço (em pontos)
 double g_midAnt     = 0;     // meio do book na leitura anterior
 uint   g_ultimo     = 0;     // instante do último recálculo
 bool   g_parado     = false; // true = stop diário acionado
+bool   g_eaInicializado = false; // indica que recursos de mercado foram inicializados
 int    g_diaParado  = -1;    // dia do ano em que o stop foi acionado
 int    g_minIni     = 0;     // início em minutos desde 00:00
 int    g_minFim     = 0;     // fim em minutos desde 00:00
 long   g_ultimoTickMsc = -1; // time_msc do último tick consumido
 int    g_ticksNoUltimoMsc = 0; // ticks já consumidos nesse milissegundo
 uint   g_ultimaAtualizacaoPainel = 0;
+int    g_atrHandle = INVALID_HANDLE;
+int    g_emaHandle = INVALID_HANDLE;
+datetime g_ultimaBarraIndicador = 0;
+ulong  g_ultimaTentativaIndicadorMs = 0;
+osc_mm_sample_signals g_sinais;
+osc_mm_health_data g_saude;
+long   g_ultimoSampleId = 0;
+datetime g_ultimoSampleServerTime = 0;
+ulong  g_ultimoSampleMonotonicMs = 0;
+ulong  g_ultimoBookMonotonicMs = 0;
+ulong  g_ultimoHealthMonotonicMs = 0;
+double g_volatMidAnterior = 0;
+double g_somaVolat1s = 0;
+double g_somaVolat5s = 0;
+double g_somaVolat30s = 0;
+long   g_inicioVolat1s = 0;
+long   g_inicioVolat5s = 0;
+long   g_inicioVolat30s = 0;
+long   g_totalRetornosVolat = 0;
+int    g_capacidadeRetornosVolat = 0;
+ulong  g_tempoRetornoVolat[];
+double g_valorRetornoVolat[];
+string g_niveisBidBook = "";
+string g_niveisAskBook = "";
 
 #define LOTE_TICKS 2000
 #define MAX_TICKS 65536
+#define NIVEIS_BOOK_EVENTO 3
 
 struct DadosCotacao
 {
@@ -111,17 +155,42 @@ int MinutosHM(string s)
 }
 
 //+------------------------------------------------------------------+
+string prefixoArquivoBanco()
+{
+   string prefixo = InpPrefixoAtivo;
+   StringTrimLeft(prefixo);
+   StringTrimRight(prefixo);
+   if(prefixo != "")
+      return prefixo;
+
+   int tamanho = StringLen(_Symbol);
+   if(tamanho > 3)
+      tamanho = 3;
+   return StringSubstr(_Symbol, 0, tamanho);
+}
+
+//+------------------------------------------------------------------+
+bool prefixoBancoValido(string prefixo)
+{
+   for(int i = 0; i < StringLen(prefixo); i++) {
+      int caractere = (int)StringGetCharacter(prefixo, i);
+      if((caractere >= 48 && caractere <= 57)
+         || (caractere >= 65 && caractere <= 90)
+         || (caractere >= 97 && caractere <= 122)
+         || caractere == 45 || caractere == 95)
+         continue;
+      return false;
+   }
+   return StringLen(prefixo) > 0;
+}
+
+//+------------------------------------------------------------------+
 int ValidarParametrosInicializacao()
 {
-   if(AccountInfoInteger(ACCOUNT_TRADE_MODE) != ACCOUNT_TRADE_MODE_DEMO) {
-      Print("Este EA foi configurado para coletar dados somente em conta demo");
-      return INIT_FAILED;
-   }
-
    ENUM_ACCOUNT_MARGIN_MODE modoMargem = (ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE);
    if(modoMargem != ACCOUNT_MARGIN_MODE_RETAIL_NETTING
       && modoMargem != ACCOUNT_MARGIN_MODE_EXCHANGE) {
-      Print("Este EA requer uma conta netting ou exchange; contas hedging não são suportadas");
+      Print("ERRO: este EA requer uma conta netting; contas hedging não são suportadas");
       return INIT_FAILED;
    }
 
@@ -137,6 +206,16 @@ int ValidarParametrosInicializacao()
 
    if(TARIFA < 0) {
       Print("TARIFA não pode ser negativa");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
+   if(InpPedagioFila < 0) {
+      Print("Pedágio de fila não pode ser negativo");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
+   if(InpGravarSessaoBanco && !prefixoBancoValido(prefixoArquivoBanco())) {
+      Print("Prefixo do banco inválido; use somente letras, números, hífen ou sublinhado");
       return INIT_PARAMETERS_INCORRECT;
    }
 
@@ -165,7 +244,29 @@ bool InicializarMercado() {
 //+------------------------------------------------------------------+
 bool AbrirSessaoColeta() {
    string dbname = "ose_mm_" + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
-                   + "_" + _Symbol + ".sqlite";
+                   + "_" + prefixoArquivoBanco() + ".sqlite";
+   osc_mm_session_metadata metadata;
+   metadata.ea_version = MM_EA_VERSION;
+   metadata.account_currency = AccountInfoString(ACCOUNT_CURRENCY);
+   metadata.tarifa = TARIFA;
+   metadata.queue_penalty = InpPedagioFila;
+   metadata.queue_penalty_unit = (int)MM_PENALTY_PER_CONTRACT;
+   metadata.symbol_tick_size = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
+   metadata.work_tick_size = g_tick;
+   metadata.tick_multiplier = InpTamanhoTick;
+   metadata.tick_value = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   metadata.tick_value_profit = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE_PROFIT);
+   metadata.tick_value_loss = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE_LOSS);
+   metadata.contract_size = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_CONTRACT_SIZE);
+   metadata.symbol_digits = _Digits;
+   metadata.volume_min = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MIN);
+   metadata.volume_step = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_STEP);
+   metadata.volume_max = SymbolInfoDouble(_Symbol, SYMBOL_VOLUME_MAX);
+   metadata.ema_period = MM_EMA_PERIOD;
+   metadata.atr_period = MM_ATR_PERIOD;
+   metadata.trend_slope_bars = MM_EMA_SLOPE_BARS;
+   metadata.trend_timeframe = EnumToString(PERIOD_M1);
+   metadata.terminal_build = TerminalInfoInteger(TERMINAL_BUILD);
    return g_db.OpenSession(dbname,
                            _Symbol,
                            AccountInfoString(ACCOUNT_SERVER),
@@ -190,7 +291,93 @@ bool AbrirSessaoColeta() {
                            InpTakeProfitTicks,
                            InpInicio,
                            InpFim,
-                           InpPerdaDiaria);
+                           InpPerdaDiaria,
+                           metadata);
+}
+
+//+------------------------------------------------------------------+
+bool InicializarMemoriaVolatilidade()
+{
+   g_capacidadeRetornosVolat = (int)MathCeil(30000.0 / InpIntervaloMs) + 16;
+   if(ArrayResize(g_tempoRetornoVolat, g_capacidadeRetornosVolat) != g_capacidadeRetornosVolat)
+      return false;
+   if(ArrayResize(g_valorRetornoVolat, g_capacidadeRetornosVolat) != g_capacidadeRetornosVolat)
+      return false;
+   return true;
+}
+
+//+------------------------------------------------------------------+
+void AtualizarVolatilidadeRealizada(double mid, ulong agoraMs)
+{
+   while(g_inicioVolat1s < g_totalRetornosVolat
+         && agoraMs - g_tempoRetornoVolat[(int)(g_inicioVolat1s % g_capacidadeRetornosVolat)] > 1000) {
+      g_somaVolat1s -= g_valorRetornoVolat[(int)(g_inicioVolat1s % g_capacidadeRetornosVolat)];
+      g_inicioVolat1s++;
+   }
+   while(g_inicioVolat5s < g_totalRetornosVolat
+         && agoraMs - g_tempoRetornoVolat[(int)(g_inicioVolat5s % g_capacidadeRetornosVolat)] > 5000) {
+      g_somaVolat5s -= g_valorRetornoVolat[(int)(g_inicioVolat5s % g_capacidadeRetornosVolat)];
+      g_inicioVolat5s++;
+   }
+   while(g_inicioVolat30s < g_totalRetornosVolat
+         && agoraMs - g_tempoRetornoVolat[(int)(g_inicioVolat30s % g_capacidadeRetornosVolat)] > 30000) {
+      double retornoExpirado = g_valorRetornoVolat[(int)(g_inicioVolat30s % g_capacidadeRetornosVolat)];
+      g_somaVolat30s -= retornoExpirado;
+      g_inicioVolat30s++;
+   }
+
+   if(g_volatMidAnterior > 0) {
+      double retorno = MathAbs(mid - g_volatMidAnterior);
+      if(retorno > 0) {
+         int indice = (int)(g_totalRetornosVolat % g_capacidadeRetornosVolat);
+         g_tempoRetornoVolat[indice] = agoraMs;
+         g_valorRetornoVolat[indice] = retorno;
+         g_somaVolat1s += retorno;
+         g_somaVolat5s += retorno;
+         g_somaVolat30s += retorno;
+         g_totalRetornosVolat++;
+      }
+   }
+   g_volatMidAnterior = mid;
+   g_sinais.volatility_1s = MathMax(0, g_somaVolat1s);
+   g_sinais.volatility_5s = MathMax(0, g_somaVolat5s);
+   g_sinais.volatility_30s = MathMax(0, g_somaVolat30s);
+   g_sinais.volatility_observations = (int)(g_totalRetornosVolat - g_inicioVolat30s);
+}
+
+//+------------------------------------------------------------------+
+void AtualizarIndicadoresTendencia(ulong agoraMs)
+{
+   datetime barraAtual = iTime(_Symbol, PERIOD_M1, 0);
+   if(barraAtual == g_ultimaBarraIndicador
+      && g_sinais.indicators_available > 0)
+      return;
+   if(barraAtual == g_ultimaBarraIndicador
+      && agoraMs - g_ultimaTentativaIndicadorMs < 1000)
+      return;
+
+   g_ultimaBarraIndicador = barraAtual;
+   g_ultimaTentativaIndicadorMs = agoraMs;
+   g_sinais.indicators_available = 0;
+   if(g_atrHandle == INVALID_HANDLE || g_emaHandle == INVALID_HANDLE)
+      return;
+
+   double atr[1];
+   double emaAtual[1];
+   double emaAnterior[1];
+   if(CopyBuffer(g_atrHandle, 0, 1, 1, atr) != 1)
+      return;
+   if(CopyBuffer(g_emaHandle, 0, 1, 1, emaAtual) != 1)
+      return;
+   if(CopyBuffer(g_emaHandle, 0, MM_EMA_SLOPE_BARS + 1, 1, emaAnterior) != 1)
+      return;
+
+   g_sinais.atr_m1 = atr[0];
+   g_sinais.ema_m1 = emaAtual[0];
+   g_sinais.ema_slope_m1 = emaAtual[0] - emaAnterior[0];
+   g_sinais.trend_direction = g_sinais.ema_slope_m1 > 0 ? 1
+                            : g_sinais.ema_slope_m1 < 0 ? -1 : 0;
+   g_sinais.indicators_available = 1;
 }
 
 //+------------------------------------------------------------------+
@@ -202,18 +389,35 @@ int OnInit() {
    if(!InicializarMercado())
       return INIT_FAILED;
 
+   g_atrHandle = iATR(_Symbol, PERIOD_M1, MM_ATR_PERIOD);
+   g_emaHandle = iMA(_Symbol, PERIOD_M1, MM_EMA_PERIOD, 0, MODE_EMA, PRICE_CLOSE);
+   if(g_atrHandle == INVALID_HANDLE || g_emaHandle == INVALID_HANDLE)
+      Print("Indicadores EMA/ATR indisponíveis; os sinais observacionais ficam sem dados até a recuperação");
+   if(!InicializarMemoriaVolatilidade()) {
+      Print("Falha ao alocar o histórico curto de volatilidade");
+      EventKillTimer();
+      MarketBookRelease(_Symbol);
+      if(g_atrHandle != INVALID_HANDLE) IndicatorRelease(g_atrHandle);
+      if(g_emaHandle != INVALID_HANDLE) IndicatorRelease(g_emaHandle);
+      return INIT_FAILED;
+   }
+   ZeroMemory(g_saude);
+
    trade.SetExpertMagicNumber(InpMagic);
    trade.SetTypeFilling(ORDER_FILLING_RETURN); // padrão para ordens limite na B3
    g_minIni = MinutosHM(InpInicio);
    g_minFim = MinutosHM(InpFim);
-   g_saldoDiario.Configurar(_Symbol, InpMagic, TARIFA);
+   g_saldoDiario.Configurar(_Symbol, InpMagic, TARIFA, InpPedagioFila);
    g_saldoDiario.CarregarInicial();
-   if(!AbrirSessaoColeta()) {
+   if(InpGravarSessaoBanco && !AbrirSessaoColeta()) {
       EventKillTimer();
       MarketBookRelease(_Symbol);
+      if(g_atrHandle != INVALID_HANDLE) IndicatorRelease(g_atrHandle);
+      if(g_emaHandle != INVALID_HANDLE) IndicatorRelease(g_emaHandle);
       return INIT_FAILED;
    }
    AtualizarPainelConta();
+   g_eaInicializado = true;
    return INIT_SUCCEEDED;
 }
 
@@ -221,10 +425,22 @@ int OnInit() {
 void OnDeinit(const int reason) {
    EventKillTimer();
    Comment("");
-   if(g_db.SessionOpen()) {
-      CancelarTodas();
+   if(g_eaInicializado) {
+      CancelarTodas("desligamento");
       MarketBookRelease(_Symbol);
+   }
+   if(InpGravarSessaoBanco && g_db.SessionOpen()) {
+      g_ultimoHealthMonotonicMs = 0;
+      GravarSaudeColeta();
       g_db.CloseSession(reason);
+   }
+   if(g_atrHandle != INVALID_HANDLE) {
+      IndicatorRelease(g_atrHandle);
+      g_atrHandle = INVALID_HANDLE;
+   }
+   if(g_emaHandle != INVALID_HANDLE) {
+      IndicatorRelease(g_emaHandle);
+      g_emaHandle = INVALID_HANDLE;
    }
 }
 
@@ -346,7 +562,8 @@ bool AtualizarFluxoTicks(){
 //+------------------------------------------------------------------+
 void ProcessarEvento() {
    if(!AtualizarFluxoTicks()) {
-      CancelarTodas();
+      g_saude.tick_read_failures++;
+      CancelarTodas("falha_leitura_ticks");
       AplicarRisco();
       return;
    }
@@ -392,14 +609,16 @@ void AtualizarPainelConta()
                  + "\nTarifas do dia: ";
    if(g_saldoDiario.resumoIndisponivel()) {
       painel += "indisponível\nQtd contratos no dia: indisponível"
+              + "\nPedágios do dia: indisponível"
               + "\nSaldo líquido das transações do dia: indisponível";
    }
    else
    {
       painel += DoubleToString(g_saldoDiario.Tarifas(), 2) + " " + moeda
               + "\nQtd contratos no dia: " + formatarQuantidadeContratos(g_saldoDiario.quantidadeContratos())
+              + "\nPedágios do dia: " + DoubleToString(g_saldoDiario.Pedagios(), 2) + " " + moeda
               + "\nSaldo líquido das transações do dia: "
-              + DoubleToString(g_saldoDiario.SaldoLiquido(), 2) + " " + moeda;
+              + DoubleToString(g_saldoDiario.SaldoLiquido() - g_saldoDiario.Pedagios(), 2) + " " + moeda;
    }
    if(g_saldoDiario.Aviso() != "")
       painel += "\n" + g_saldoDiario.Aviso();
@@ -412,10 +631,134 @@ void AtualizarPainelConta()
 }
 
 //+------------------------------------------------------------------+
+string SerializarNiveisBook(MqlBookInfo &book[], long tipoLado)
+{
+   double precos[NIVEIS_BOOK_EVENTO];
+   long volumes[NIVEIS_BOOK_EVENTO];
+   ArrayInitialize(precos, 0.0);
+   ArrayInitialize(volumes, 0);
+
+   for(int i = 0; i < ArraySize(book); i++) {
+      if((long)book[i].type != tipoLado)
+         continue;
+
+      int indiceExistente = -1;
+      for(int nivel = 0; nivel < NIVEIS_BOOK_EVENTO; nivel++) {
+         if(precos[nivel] == book[i].price) {
+            indiceExistente = nivel;
+            break;
+         }
+      }
+      if(indiceExistente >= 0) {
+         volumes[indiceExistente] += book[i].volume;
+         continue;
+      }
+
+      for(int nivel = 0; nivel < NIVEIS_BOOK_EVENTO; nivel++) {
+         if(precos[nivel] == 0
+            || (tipoLado == BOOK_TYPE_BUY && book[i].price > precos[nivel])
+            || (tipoLado == BOOK_TYPE_SELL && book[i].price < precos[nivel])) {
+            for(int mover = NIVEIS_BOOK_EVENTO - 1; mover > nivel; mover--) {
+               precos[mover] = precos[mover - 1];
+               volumes[mover] = volumes[mover - 1];
+            }
+            precos[nivel] = book[i].price;
+            volumes[nivel] = book[i].volume;
+            break;
+         }
+      }
+   }
+
+   string niveis = "";
+   for(int i = 0; i < NIVEIS_BOOK_EVENTO; i++) {
+      if(precos[i] <= 0)
+         continue;
+      if(niveis != "")
+         niveis += "|";
+      niveis += DoubleToString(precos[i], _Digits) + ":" + IntegerToString(volumes[i]);
+   }
+   return niveis;
+}
+
+//+------------------------------------------------------------------+
+void RegistrarEventoOrdem(string tipoEvento,
+                           string motivo,
+                           ulong ticketOrdem,
+                           ulong ticketDeal,
+                           long requestId,
+                           long magic,
+                           long tipoOrdem,
+                           long estadoOrdem,
+                           double precoPedido,
+                           double precoAnterior,
+                           double precoExecucao,
+                           double volumePedido,
+                           double volumeRestante,
+                           double volumeExecutado,
+                           long retcode,
+                           string descricaoRetcode)
+{
+   if(!InpGravarSessaoBanco || !g_db.SessionOpen())
+      return;
+
+   ulong agoraMs = GetTickCount64();
+   long idadeSinal = g_ultimoSampleId > 0
+                     ? (long)(agoraMs - g_ultimoSampleMonotonicMs)
+                     : -1;
+   g_db.InsertOrderEvent(TimeCurrent(),
+                         TimeLocal(),
+                         agoraMs,
+                         tipoEvento,
+                         motivo,
+                         ticketOrdem,
+                         ticketDeal,
+                         requestId,
+                         _Symbol,
+                         magic,
+                         tipoOrdem,
+                         estadoOrdem,
+                         precoPedido,
+                         precoAnterior,
+                         precoExecucao,
+                         volumePedido,
+                         volumeRestante,
+                         volumeExecutado,
+                         retcode,
+                         descricaoRetcode,
+                         g_ultimoSampleId,
+                         idadeSinal,
+                         g_niveisBidBook,
+                         g_niveisAskBook);
+}
+
+//+------------------------------------------------------------------+
+void GravarSaudeColeta()
+{
+   if(!InpGravarSessaoBanco || !g_db.SessionOpen())
+      return;
+   ulong agoraMs = GetTickCount64();
+   if(g_ultimoHealthMonotonicMs > 0
+      && agoraMs - g_ultimoHealthMonotonicMs < MM_HEALTH_INTERVAL_MS)
+      return;
+   g_ultimoHealthMonotonicMs = agoraMs;
+
+   if(g_db.InsertHealth(TimeCurrent(),
+                        TimeLocal(),
+                        agoraMs,
+                        g_saude,
+                        g_ultimoSampleServerTime,
+                        (long)g_ultimoSampleMonotonicMs,
+                        (long)g_ultimoBookMonotonicMs,
+                        g_ultimoTickMsc))
+      ZeroMemory(g_saude);
+}
+
+//+------------------------------------------------------------------+
 void OnTimer()
 {
    AtualizarPainelConta();
    ProcessarEvento();
+   GravarSaudeColeta();
 }
 
 //+------------------------------------------------------------------+
@@ -428,17 +771,92 @@ void OnBookEvent(const string &simbolo)
 }
 
 //+------------------------------------------------------------------+
+void RegistrarTransacaoOrdem(const MqlTradeTransaction &trans,
+                              const MqlTradeRequest &request,
+                              const MqlTradeResult &result)
+{
+   if(trans.type == TRADE_TRANSACTION_REQUEST) {
+      if(request.symbol != _Symbol || (long)request.magic != InpMagic)
+         return;
+      g_saude.server_order_events++;
+      RegistrarEventoOrdem("RESPOSTA_CORRETORA",
+                           request.comment,
+                           result.order > 0 ? result.order : request.order,
+                           result.deal,
+                           result.request_id,
+                           (long)request.magic,
+                           request.type,
+                           -1,
+                           request.price,
+                           0,
+                           result.price,
+                           request.volume,
+                           -1,
+                           result.volume,
+                           result.retcode,
+                           result.comment);
+      return;
+   }
+
+   if(trans.symbol != _Symbol || trans.order == 0)
+      return;
+
+   if(trans.type != TRADE_TRANSACTION_ORDER_ADD
+      && trans.type != TRADE_TRANSACTION_ORDER_UPDATE
+      && trans.type != TRADE_TRANSACTION_ORDER_DELETE
+      && trans.type != TRADE_TRANSACTION_HISTORY_ADD
+      && trans.type != TRADE_TRANSACTION_HISTORY_UPDATE
+      && trans.type != TRADE_TRANSACTION_HISTORY_DELETE)
+      return;
+
+   long magic = -1;
+   if(OrderSelect(trans.order))
+      magic = OrderGetInteger(ORDER_MAGIC);
+   else if(HistoryOrderSelect(trans.order))
+      magic = HistoryOrderGetInteger(trans.order, ORDER_MAGIC);
+   if(magic != InpMagic)
+      return;
+
+   string tipoEvento = "EVENTO_ORDEM_SERVIDOR";
+   if(trans.type == TRADE_TRANSACTION_ORDER_ADD || trans.type == TRADE_TRANSACTION_HISTORY_ADD)
+      tipoEvento = "ORDEM_ADICIONADA_SERVIDOR";
+   if(trans.type == TRADE_TRANSACTION_ORDER_UPDATE || trans.type == TRADE_TRANSACTION_HISTORY_UPDATE)
+      tipoEvento = "ORDEM_ATUALIZADA_SERVIDOR";
+   if(trans.type == TRADE_TRANSACTION_ORDER_DELETE || trans.type == TRADE_TRANSACTION_HISTORY_DELETE)
+      tipoEvento = "ORDEM_REMOVIDA_SERVIDOR";
+
+   g_saude.server_order_events++;
+   RegistrarEventoOrdem(tipoEvento,
+                        "estado do servidor",
+                        trans.order,
+                        0,
+                        -1,
+                        magic,
+                        trans.order_type,
+                        trans.order_state,
+                        trans.price,
+                        0,
+                        0,
+                        trans.volume,
+                        -1,
+                        0,
+                        0,
+                        "");
+}
+
+//+------------------------------------------------------------------+
 //| Registra execuções que alteram a posição líquida do símbolo      |
 //+------------------------------------------------------------------+
 void OnTradeTransaction(const MqlTradeTransaction& trans,
                         const MqlTradeRequest& request,
                         const MqlTradeResult& result){
+   RegistrarTransacaoOrdem(trans, request, result);
    AtualizarDiaResumo();
    if(trans.deal == 0) return;
-   if(g_saldoDiario.resumoIndisponivel()) return;
 
    if(trans.type == TRADE_TRANSACTION_DEAL_DELETE){
-      g_saldoDiario.RemoverDeal(trans.deal);
+      if(!g_saldoDiario.resumoIndisponivel())
+         g_saldoDiario.RemoverDeal(trans.deal);
       return;
    }
 
@@ -453,13 +871,17 @@ void OnTradeTransaction(const MqlTradeTransaction& trans,
       AtualizarPainelConta();
       return;
    }
-   if(!g_saldoDiario.AtualizarDealSelecionado(trans.deal)) return;
+   if(!g_saldoDiario.resumoIndisponivel())
+      g_saldoDiario.AtualizarDealSelecionado(trans.deal);
 
    if(trans.type == TRADE_TRANSACTION_DEAL_ADD) RegistrarDeal(trans.deal);
 }
 
 //+------------------------------------------------------------------+
 void RegistrarDeal(ulong deal){
+   if(!InpGravarSessaoBanco || !g_db.SessionOpen())
+      return;
+
    string symbol = HistoryDealGetString(deal, DEAL_SYMBOL);
    if(symbol != _Symbol)
       return;
@@ -467,9 +889,16 @@ void RegistrarDeal(ulong deal){
    long dealMagic = HistoryDealGetInteger(deal, DEAL_MAGIC);
    long dealType = HistoryDealGetInteger(deal, DEAL_TYPE);
    double volume = HistoryDealGetDouble(deal, DEAL_VOLUME);
-   double fee = HistoryDealGetDouble(deal, DEAL_FEE)
-                - g_saldoDiario.TarifaAdicionalDeal(dealType, volume);
-   g_db.InsertDeal(GetTickCount64(),
+   double pedagio = dealMagic == InpMagic
+                    && (dealType == DEAL_TYPE_BUY || dealType == DEAL_TYPE_SELL)
+                    ? -InpPedagioFila * volume / 2.0
+                    : 0;
+   double tarifaManual = -g_saldoDiario.TarifaAdicionalDeal(dealType, volume);
+   ulong agoraMs = GetTickCount64();
+   long idadeSinal = g_ultimoSampleId > 0
+                     ? (long)(agoraMs - g_ultimoSampleMonotonicMs)
+                     : -1;
+   g_db.InsertDeal(agoraMs,
                    HistoryDealGetInteger(deal, DEAL_TIME_MSC),
                    deal,
                    (ulong)HistoryDealGetInteger(deal, DEAL_ORDER),
@@ -484,8 +913,28 @@ void RegistrarDeal(ulong deal){
                    HistoryDealGetDouble(deal, DEAL_PROFIT),
                    HistoryDealGetDouble(deal, DEAL_COMMISSION),
                    HistoryDealGetDouble(deal, DEAL_SWAP),
-                   fee,
-                   dealMagic == InpMagic ? 1 : 0);
+                   HistoryDealGetDouble(deal, DEAL_FEE),
+                   pedagio,
+                   tarifaManual,
+                   dealMagic == InpMagic ? 1 : 0,
+                   g_ultimoSampleId,
+                   idadeSinal);
+   RegistrarEventoOrdem("FILL",
+                        IntegerToString(HistoryDealGetInteger(deal, DEAL_REASON)),
+                        (ulong)HistoryDealGetInteger(deal, DEAL_ORDER),
+                        deal,
+                        -1,
+                        dealMagic,
+                        dealType,
+                        HistoryDealGetInteger(deal, DEAL_ENTRY),
+                        0,
+                        0,
+                        HistoryDealGetDouble(deal, DEAL_PRICE),
+                        volume,
+                        -1,
+                        volume,
+                        0,
+                        "deal executado");
 }
 
 //+------------------------------------------------------------------+
@@ -513,13 +962,25 @@ double PosLiquida() {
 }
 
 //+------------------------------------------------------------------+
-void CancelarTodas(){
+void CancelarTodas(string motivo){
    for(int i = OrdersTotal() - 1; i >= 0; i--)   {
       ulong tk = OrderGetTicket(i);
       if(tk == 0) continue;
       if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
       if(OrderGetInteger(ORDER_MAGIC) != InpMagic) continue;
-      trade.OrderDelete(tk);
+      double preco = OrderGetDouble(ORDER_PRICE_OPEN);
+      double volume = OrderGetDouble(ORDER_VOLUME_CURRENT);
+      long tipo = OrderGetInteger(ORDER_TYPE);
+      retcodeTradeAceito(trade.OrderDelete(tk),
+                         "cancelar ordens",
+                         tk,
+                         TRADE_RETCODE_DONE,
+                         "CANCELAMENTO",
+                         motivo,
+                         tipo,
+                         preco,
+                         preco,
+                         volume);
    }
 }
 
@@ -527,23 +988,62 @@ void CancelarTodas(){
 bool retcodeTradeAceito(bool resultado,
                         string operacao,
                         ulong ticket=0,
-                        uint retcodeEsperado=TRADE_RETCODE_DONE){
+                        uint retcodeEsperado=TRADE_RETCODE_DONE,
+                        string tipoEvento="SOLICITACAO_ORDEM",
+                        string motivo="",
+                        long tipoOrdem=-1,
+                        double precoPedido=0,
+                        double precoAnterior=0,
+                        double volumePedido=0){
    uint retcode = trade.ResultRetcode();
+   string descricao = trade.ResultRetcodeDescription();
+   g_saude.order_requests++;
+   RegistrarEventoOrdem(tipoEvento,
+                        motivo,
+                        ticket > 0 ? ticket : trade.ResultOrder(),
+                        trade.ResultDeal(),
+                        -1,
+                        InpMagic,
+                        tipoOrdem,
+                        -1,
+                        precoPedido,
+                        precoAnterior,
+                        trade.ResultPrice(),
+                        volumePedido,
+                        -1,
+                        trade.ResultVolume(),
+                        retcode,
+                        descricao);
    if(resultado && (retcode == TRADE_RETCODE_DONE
                     || retcode == TRADE_RETCODE_NO_CHANGES
                     || retcode == retcodeEsperado))
       return true;
 
+   g_saude.order_request_failures++;
    Print("Operação não confirmada ao ", operacao,
          ticket > 0 ? " ordem " + IntegerToString((long)ticket) : "",
-         ". Retcode ", retcode, ": ",
-         trade.ResultRetcodeDescription());
+         ". Retcode ", retcode, ": ", descricao);
    return false;
 }
 
 //+------------------------------------------------------------------+
-void ZerarPosicao(){
-   if(PositionSelect(_Symbol))  trade.PositionClose(_Symbol);
+void ZerarPosicao(string motivo){
+   if(!PositionSelect(_Symbol))
+      return;
+   long tipoPosicao = PositionGetInteger(POSITION_TYPE);
+   double preco = PositionGetDouble(POSITION_PRICE_OPEN);
+   double volume = PositionGetDouble(POSITION_VOLUME);
+   long tipoFechamento = tipoPosicao == POSITION_TYPE_BUY ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+   retcodeTradeAceito(trade.PositionClose(_Symbol),
+                      "zerar posição",
+                      0,
+                      TRADE_RETCODE_DONE_PARTIAL,
+                      "FECHAMENTO_POSICAO",
+                      motivo,
+                      tipoFechamento,
+                      0,
+                      preco,
+                      volume);
 }
 
 //+------------------------------------------------------------------+
@@ -559,25 +1059,34 @@ bool AplicarRisco(){
       g_parado = false;
 
    if(minutos >= g_minFim) {
-      CancelarTodas();
-      ZerarPosicao();
+      g_saude.risk_time_blocked++;
+      CancelarTodas("fim_horario");
+      ZerarPosicao("fim_horario");
       return false;
    }
-   if(minutos < g_minIni || g_parado) {
-      CancelarTodas();
+   if(minutos < g_minIni) {
+      g_saude.risk_time_blocked++;
+      CancelarTodas("antes_horario");
+      return false;
+   }
+   if(g_parado) {
+      g_saude.risk_daily_stop++;
+      CancelarTodas("stop_diario");
       return false;
    }
 
    if(g_saldoDiario.resumoIndisponivel()) {
-      CancelarTodas();
+      g_saude.risk_summary_unavailable++;
+      CancelarTodas("saldo_diario_indisponivel");
       return false;
    }
 
    if(ResultadoDia() <= -InpPerdaDiaria) {
       g_parado    = true;
       g_diaParado = d.day_of_year;
-      CancelarTodas();
-      ZerarPosicao();
+      g_saude.risk_daily_stop++;
+      CancelarTodas("limite_perda_diaria");
+      ZerarPosicao("limite_perda_diaria");
       Print("Stop diário acionado. Robô parado até amanhã.");
       return false;
    }
@@ -588,7 +1097,7 @@ bool AplicarRisco(){
 //| Mantém UMA ordem limite do tipo pedido no preço desejado.        |
 //| preco <= 0 significa "não quero ordem deste lado".               |
 //+------------------------------------------------------------------+
-void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao){
+void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double volumeDesejado){
    ulong  ticket     = 0;
    double precoAtual = 0;
    double volumePendente = 0;
@@ -601,18 +1110,54 @@ void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao){
       if((ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE) != tipo) continue;
 
       double volumeOrdem = OrderGetDouble(ORDER_VOLUME_CURRENT);
+      double precoOrdem = OrderGetDouble(ORDER_PRICE_OPEN);
       if(ticket == 0) {
          ticket          = tk;
-         precoAtual      = OrderGetDouble(ORDER_PRICE_OPEN);
+         precoAtual      = precoOrdem;
          volumePendente += volumeOrdem;
-      } else if(!retcodeTradeAceito(trade.OrderDelete(tk), "cancelar ordem duplicada", tk)) {
+      } else if(!retcodeTradeAceito(trade.OrderDelete(tk),
+                                    "cancelar ordem duplicada",
+                                    tk,
+                                    TRADE_RETCODE_DONE,
+                                    "CANCELAMENTO",
+                                    "ordem duplicada",
+                                    tipo,
+                                    precoOrdem,
+                                    precoOrdem,
+                                    volumeOrdem)) {
          volumePendente += volumeOrdem;
       }
    }
 
-   if(preco <= 0) {
+   if(preco <= 0 || volumeDesejado <= 0) {
+      g_saude.disabled_quote_side++;
       if(ticket > 0)
-         retcodeTradeAceito(trade.OrderDelete(ticket), "cancelar cotação", ticket);
+         retcodeTradeAceito(trade.OrderDelete(ticket),
+                            "cancelar cotação",
+                            ticket,
+                            TRADE_RETCODE_DONE,
+                            "CANCELAMENTO",
+                            "preço do lado desativado",
+                            tipo,
+                            precoAtual,
+                            precoAtual,
+                            volumePendente);
+      return;
+   }
+
+   if(volumePendente > volumeDesejado + 1e-9) {
+      g_saude.inventory_limit++;
+      if(ticket > 0)
+         retcodeTradeAceito(trade.OrderDelete(ticket),
+                            "cancelar ordem maior que volume redutor",
+                            ticket,
+                            TRADE_RETCODE_DONE,
+                            "CANCELAMENTO",
+                            "volume pendente excede a posição disponível",
+                            tipo,
+                            precoAtual,
+                            precoAtual,
+                            volumePendente);
       return;
    }
 
@@ -620,36 +1165,70 @@ void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao){
 
    if(ticket == 0) {
       double exposicaoProjetada = tipo == ORDER_TYPE_BUY_LIMIT
-                                  ? posicao + InpLote
-                                  : posicao - InpLote;
-      if(tipo == ORDER_TYPE_BUY_LIMIT && exposicaoProjetada > InpPosMax + 1e-9)
+                                  ? posicao + volumeDesejado
+                                  : posicao - volumeDesejado;
+      if(tipo == ORDER_TYPE_BUY_LIMIT && exposicaoProjetada > InpPosMax + 1e-9) {
+         g_saude.inventory_limit++;
          return;
-      if(tipo == ORDER_TYPE_SELL_LIMIT && exposicaoProjetada < -InpPosMax - 1e-9)
+      }
+      if(tipo == ORDER_TYPE_SELL_LIMIT && exposicaoProjetada < -InpPosMax - 1e-9) {
+         g_saude.inventory_limit++;
          return;
+      }
 
       if(tipo == ORDER_TYPE_BUY_LIMIT)
-         retcodeTradeAceito(trade.BuyLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
+         retcodeTradeAceito(trade.BuyLimit(volumeDesejado, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
                             "enviar compra limitada",
                             0,
-                            TRADE_RETCODE_PLACED);
+                            TRADE_RETCODE_PLACED,
+                            "ENVIO_COMPRA",
+                            "cotação por modelo",
+                            tipo,
+                            preco,
+                            0,
+                            volumeDesejado);
       else
-         retcodeTradeAceito(trade.SellLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
+         retcodeTradeAceito(trade.SellLimit(volumeDesejado, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
                             "enviar venda limitada",
                             0,
-                            TRADE_RETCODE_PLACED);
+                            TRADE_RETCODE_PLACED,
+                            "ENVIO_VENDA",
+                            "cotação por modelo",
+                            tipo,
+                            preco,
+                            0,
+                            volumeDesejado);
    } else {
       double exposicaoProjetada = tipo == ORDER_TYPE_BUY_LIMIT
                                   ? posicao + volumePendente
                                   : posicao - volumePendente;
       if((tipo == ORDER_TYPE_BUY_LIMIT && exposicaoProjetada > InpPosMax + 1e-9)
          || (tipo == ORDER_TYPE_SELL_LIMIT && exposicaoProjetada < -InpPosMax - 1e-9)) {
-         retcodeTradeAceito(trade.OrderDelete(ticket), "cancelar cotação por limite de posição", ticket);
+         g_saude.inventory_limit++;
+         retcodeTradeAceito(trade.OrderDelete(ticket),
+                            "cancelar cotação por limite de posição",
+                            ticket,
+                            TRADE_RETCODE_DONE,
+                            "CANCELAMENTO",
+                            "limite de posição",
+                            tipo,
+                            precoAtual,
+                            precoAtual,
+                            volumePendente);
          return;
       }
 
       if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9)
          retcodeTradeAceito(trade.OrderModify(ticket, preco, 0, 0, ORDER_TIME_DAY, 0),
-                            "alterar cotação", ticket);
+                            "alterar cotação",
+                            ticket,
+                            TRADE_RETCODE_DONE,
+                            "ALTERACAO",
+                            "cotação recalculada",
+                            tipo,
+                            preco,
+                            precoAtual,
+                            volumePendente);
    }
 }
 
@@ -754,9 +1333,14 @@ void AplicarLimiteTakeProfit(DadosCotacao &cotacao){
 }
 
 //+------------------------------------------------------------------+
-void RegistrarAmostra(DadosCotacao &cotacao){
-   g_db.InsertSample(TimeCurrent(),
-                     GetTickCount64(),
+long RegistrarAmostra(DadosCotacao &cotacao){
+   if(!InpGravarSessaoBanco || !g_db.SessionOpen())
+      return 0;
+
+   ulong agoraMs = GetTickCount64();
+   datetime horarioServidor = TimeCurrent();
+   long sampleId = g_db.InsertSample(horarioServidor,
+                     agoraMs,
                      cotacao.melhorBid,
                      cotacao.melhorAsk,
                      cotacao.qb,
@@ -773,17 +1357,51 @@ void RegistrarAmostra(DadosCotacao &cotacao){
                      g_volat,
                      cotacao.delta,
                      cotacao.precoBid,
-                     cotacao.precoAsk);
+                     cotacao.precoAsk,
+                     g_sinais);
+   if(sampleId > 0) {
+      g_ultimoSampleId = sampleId;
+      g_ultimoSampleServerTime = horarioServidor;
+      g_ultimoSampleMonotonicMs = agoraMs;
+   }
+   return sampleId;
 }
 
 //+------------------------------------------------------------------+
 void AtualizarOrdensPorInventario(DadosCotacao &cotacao){
+   double volumeCompra = InpLote;
+   double volumeVenda = InpLote;
+   if(cotacao.posicao > 0)
+      volumeVenda = MathMin(InpLote, cotacao.posicao);
+   else if(cotacao.posicao < 0)
+      volumeCompra = MathMin(InpLote, MathAbs(cotacao.posicao));
+
    AtualizarOrdem(ORDER_TYPE_BUY_LIMIT,
                   cotacao.precoBid,
-                  cotacao.posicao);
+                  cotacao.posicao,
+                  volumeCompra);
    AtualizarOrdem(ORDER_TYPE_SELL_LIMIT,
                   cotacao.precoAsk,
-                  cotacao.posicao);
+                  cotacao.posicao,
+                  volumeVenda);
+}
+
+//+------------------------------------------------------------------+
+void AtualizarOrdemRedutoraSpreadExcessivo(DadosCotacao &cotacao){
+   cotacao.posicao = PosLiquida();
+   if(cotacao.posicao == 0) {
+      CancelarTodas("spread_excessivo");
+      return;
+   }
+
+   cotacao.precoBid = 0;
+   cotacao.precoAsk = 0;
+   if(cotacao.posicao > 0)
+      cotacao.precoAsk = cotacao.melhorAsk;
+   else
+      cotacao.precoBid = cotacao.melhorBid;
+
+   AtualizarOrdensPorInventario(cotacao);
 }
 
 //+------------------------------------------------------------------+
@@ -794,25 +1412,41 @@ void Recalcular(){
    uint agora = GetTickCount();
    if(agora - g_ultimo < (uint)InpIntervaloMs) return;
    g_ultimo = agora;
+   g_saude.cycles_processed++;
 
    if(!AplicarRisco()) return;
 
    MqlBookInfo book[];
    DadosCotacao cotacao;
-   if(!LerBook(cotacao, book))
-      return;
-
-   if(cotacao.melhorAsk - cotacao.melhorBid > InpSpreadMaxTicks * g_tick){
-      CancelarTodas(); // mercado "esquisito": sai de campo
+   if(!LerBook(cotacao, book)) {
+      g_saude.invalid_book++;
       return;
    }
 
-   if(!CalcularProfundidade(book, cotacao)) return;
+   ulong agoraMs = GetTickCount64();
+   g_ultimoBookMonotonicMs = agoraMs;
+   g_niveisBidBook = SerializarNiveisBook(book, BOOK_TYPE_BUY);
+   g_niveisAskBook = SerializarNiveisBook(book, BOOK_TYPE_SELL);
+   AtualizarVolatilidadeRealizada((cotacao.melhorBid + cotacao.melhorAsk) / 2.0, agoraMs);
+   AtualizarIndicadoresTendencia(agoraMs);
+
+   if(cotacao.melhorAsk - cotacao.melhorBid > InpSpreadMaxTicks * g_tick){
+      g_saude.excessive_spread++;
+      AtualizarOrdemRedutoraSpreadExcessivo(cotacao);
+      return;
+   }
+
+   if(!CalcularProfundidade(book, cotacao)) {
+      g_saude.invalid_depth++;
+      return;
+   }
 
    CalcularSinais(cotacao);
    CalcularPrecosOrdens(cotacao);
    AplicarLimiteTakeProfit(cotacao);
-   RegistrarAmostra(cotacao);
+   if(RegistrarAmostra(cotacao) > 0)
+      g_saude.samples_written++;
+   g_saude.cycles_quoted++;
    AtualizarOrdensPorInventario(cotacao);
 }
 //+------------------------------------------------------------------+

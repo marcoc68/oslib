@@ -27,8 +27,12 @@ with param as (select 2.5 tarifaDol, 2.5 pedagioDol, 0.5 tarifaWin, 0.5 pedagioW
     d.volume,
     d.entry_type,
     d.profit,
-    case when d.symbol like 'WDO%' then p.tarifaDol else p.tarifaWin end tarifa,
-                      case when d.symbol like 'WDO%' then p.pedagioDol else p.pedagioWin end pedagio
+    case when d.symbol like 'WDO%' then p.tarifaDol
+         when d.symbol like 'WIN'  then p.tarifaWin
+         else (d.fee + d.commission)*2 end tarifa,
+    case when d.symbol like 'WDO%' then p.pedagioDol
+         when d.symbol like 'WIN%' then p.pedagioWin
+        else 0 end pedagio
                 from mm_deals d, param p),
      resumo as (select d.symbol,
                        hora,
