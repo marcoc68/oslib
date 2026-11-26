@@ -22,7 +22,9 @@
 #define COPY_TICKS_ALL    2
 
 
+#ifndef __cplusplus
 #define __FUNCTION__ ""
+#endif
 #define __MQLBUILD__ ""
 
 #define input
@@ -31,7 +33,19 @@
 #define ulong    long
 #define uint     int
 #define ushort   short
+#ifdef __cplusplus
+#define string   char*
+#define MQL5_ARRAY_PARAMETER(type, name) type* name
+#define MQL5_ANY_ARRAY_PARAMETER(name) void* name
+#define MQL5_CONST_ANY_ARRAY_PARAMETER(name) const void* name
+#define MQL5_ANY_VALUE_PARAMETER(name) const void* name
+#else
 #define string   void
+#define MQL5_ARRAY_PARAMETER(type, name) type& name[]
+#define MQL5_ANY_ARRAY_PARAMETER(name) void& name[]
+#define MQL5_CONST_ANY_ARRAY_PARAMETER(name) const void& name[]
+#define MQL5_ANY_VALUE_PARAMETER(name) void name
+#endif
 
 enum ENUM_BOOK_TYPE{
 	BOOK_TYPE_SELL       ,//Ordem de venda (Offer)
@@ -266,23 +280,23 @@ datetime TimeCurrent();
 
 // define um tamanho novo para a primeira dimensao
 int  ArrayResize(
-   void&  array[],              // array passado por referência
+   MQL5_ANY_ARRAY_PARAMETER(array), // array passado por referência
    int    new_size,             // novo tamanho de array
    int    reserve_size=0        // valor do tamanho de reserva (excesso)
 );
 
 //  preenche um array com o valor especificado.
 void  ArrayFill(
-   void&  array[],      // array
+   MQL5_ANY_ARRAY_PARAMETER(array), // array
    int    start,        // índice de início
    int    count,        // número de elementos para preencher
-   void   value         // valor
+   MQL5_ANY_VALUE_PARAMETER(value) // valor
 );
 
 //Retorna um array de estruturas MqlBookInfo contendo registros da Profundidade de Mercado de um ativo especificado.
 bool  MarketBookGet(
    string        symbol,     // ativo
-   MqlBookInfo&  book[]      // referência para um array
+   MQL5_ARRAY_PARAMETER(MqlBookInfo, book) // referência para um array
 );
 
 //Entra uma mensagem no log do Expert Advisor. Parâmetros podem ser de qualquer tipo.
@@ -295,8 +309,8 @@ bool  MarketBookGet(
 
 //Copia um array em um outro array.
 int  ArrayCopy(
-   void&        dst_array[],         // array de destino
-   const void&  src_array[],         // array de origem
+   MQL5_ANY_ARRAY_PARAMETER(dst_array), // array de destino
+   MQL5_CONST_ANY_ARRAY_PARAMETER(src_array), // array de origem
    int          dst_start=0,         // índice de início do array destino a partir do qual se escreve
    int          src_start=0,         // primeiro índice de um array de origem
    int          count=WHOLE_ARRAY    // número de elementos
@@ -367,7 +381,7 @@ ulong  OrderGetTicket(
 //Para analisar o tick, é necessário verificar o campo flags, ele notifica sobre as alterações levadas a cabo.
 int  CopyTicksRange(
    const string     symbol_name,           // nome do símbolo
-   MqlTick&         ticks_array[],         // matriz para recebimento de ticks
+   MQL5_ARRAY_PARAMETER(MqlTick, ticks_array), // matriz para recebimento de ticks
    uint             flags=COPY_TICKS_ALL,  // sinalizador que define o tipo de ticks obtidos
    ulong            from_msc=0,            // data a partir da qual são solicitados os ticks
    ulong            to_msc=0               // data em que são solicitados os ticks
@@ -388,7 +402,11 @@ bool  PlotIndexSetDouble(
 );
 
 // Esta função retorna uma string com o nome do símbolo no gráfico corrente.
+#ifdef __cplusplus
+string  Symbol();
+#else
 string  Symbol() const;
+#endif
 string _Symbol;
 
 //Esta função retorna o número de segundos em um período.
@@ -413,7 +431,7 @@ bool  IndicatorSetString(
 
 //A função define o flag AS_SERIES para um objeto de um array dinâmico, e os elementos serão indexados como em timeseries.
 bool  ArraySetAsSeries(
-   const void& array[],    // array passado por referência
+   MQL5_CONST_ANY_ARRAY_PARAMETER(array), // array passado por referência
    bool        flag        // true significa ordem reversa de indexação
 );
 
@@ -445,5 +463,7 @@ string  TimeToString(
    int       mode=TIME_DATE|TIME_MINUTES      // formato de saída
 );
 
-
-
+#undef MQL5_ARRAY_PARAMETER
+#undef MQL5_ANY_ARRAY_PARAMETER
+#undef MQL5_CONST_ANY_ARRAY_PARAMETER
+#undef MQL5_ANY_VALUE_PARAMETER
