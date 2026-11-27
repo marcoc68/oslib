@@ -560,14 +560,14 @@ bool AtualizarFluxoTicks(){
 }
 
 //+------------------------------------------------------------------+
-void ProcessarEvento() {
+void ProcessarEvento(bool reavaliacaoImediata = false) {
    if(!AtualizarFluxoTicks()) {
       g_saude.tick_read_failures++;
       CancelarTodas("falha_leitura_ticks");
       AplicarRisco();
       return;
    }
-   Recalcular();
+   Recalcular(reavaliacaoImediata);
 }
 
 //+------------------------------------------------------------------+
@@ -606,19 +606,26 @@ void AtualizarPainelConta()
                  + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
                  + " - " + AccountInfoString(ACCOUNT_SERVER)
                  + "\nSímbolo: " + _Symbol
-                 + "\nTarifas do dia: ";
+                 + "\nQtd contratos no dia: ";
    if(g_saldoDiario.resumoIndisponivel()) {
-      painel += "indisponível\nQtd contratos no dia: indisponível"
+      painel += "indisponível"
+              + "\nProfit do dia (antes de tarifas e pedágios): indisponível"
+              + "\nTarifas do dia: indisponível"
               + "\nPedágios do dia: indisponível"
               + "\nSaldo líquido das transações do dia: indisponível";
    }
    else
    {
-      painel += DoubleToString(g_saldoDiario.Tarifas(), 2) + " " + moeda
-              + "\nQtd contratos no dia: " + formatarQuantidadeContratos(g_saldoDiario.quantidadeContratos())
-              + "\nPedágios do dia: " + DoubleToString(g_saldoDiario.Pedagios(), 2) + " " + moeda
+      double tarifas = g_saldoDiario.Tarifas();
+      double pedagios = g_saldoDiario.Pedagios();
+      double saldoLiquido = g_saldoDiario.SaldoLiquido() - pedagios;
+      double profitBruto = g_saldoDiario.SaldoLiquido() + tarifas;
+      painel += formatarQuantidadeContratos(g_saldoDiario.quantidadeContratos())
+              + "\nProfit do dia (antes de tarifas e pedágios): " + DoubleToString(profitBruto, 2) + " " + moeda
+              + "\nTarifas do dia: " + DoubleToString(-tarifas, 2) + " " + moeda
+              + "\nPedágios do dia: " + DoubleToString(-pedagios, 2) + " " + moeda
               + "\nSaldo líquido das transações do dia: "
-              + DoubleToString(g_saldoDiario.SaldoLiquido() - g_saldoDiario.Pedagios(), 2) + " " + moeda;
+              + DoubleToString(saldoLiquido, 2) + " " + moeda;
    }
    if(g_saldoDiario.Aviso() != "")
       painel += "\n" + g_saldoDiario.Aviso();
@@ -869,12 +876,16 @@ void OnTradeTransaction(const MqlTradeTransaction& trans,
       g_saldoDiario.RegistrarFalhaConsulta(trans.deal, erro);
       g_ultimaAtualizacaoPainel = 0;
       AtualizarPainelConta();
+      if(trans.symbol == _Symbol)
+         ProcessarEvento(true);
       return;
    }
    if(!g_saldoDiario.resumoIndisponivel())
       g_saldoDiario.AtualizarDealSelecionado(trans.deal);
 
    if(trans.type == TRADE_TRANSACTION_DEAL_ADD) RegistrarDeal(trans.deal);
+   if(trans.symbol == _Symbol)
+      ProcessarEvento(true);
 }
 
 //+------------------------------------------------------------------+
@@ -1407,10 +1418,10 @@ void AtualizarOrdemRedutoraSpreadExcessivo(DadosCotacao &cotacao){
 //+------------------------------------------------------------------+
 //| Coração do robô                                                  |
 //+------------------------------------------------------------------+
-void Recalcular(){
+void Recalcular(bool reavaliacaoImediata = false){
    //--- limita a frequência (evita excesso de mensagens à bolsa)
    uint agora = GetTickCount();
-   if(agora - g_ultimo < (uint)InpIntervaloMs) return;
+   if(!reavaliacaoImediata && agora - g_ultimo < (uint)InpIntervaloMs) return;
    g_ultimo = agora;
    g_saude.cycles_processed++;
 

@@ -24,29 +24,29 @@ with param as (select 2.5 tarifaDol, 2.5 pedagioDol, 0.5 tarifaWin, 0.5 pedagioW
 --                            (d.deal_time_msc / 1800000) * 1800,
 --                            'unixepoch'
 --                    ) AS hora,
-    d.volume,
-    d.entry_type,
-    d.profit,
-    case when d.symbol like 'WDO%' then p.tarifaDol
-         when d.symbol like 'WIN'  then p.tarifaWin
-         else (d.fee + d.commission)*2 end tarifa,
-    case when d.symbol like 'WDO%' then p.pedagioDol
-         when d.symbol like 'WIN%' then p.pedagioWin
-        else 0 end pedagio
-                from mm_deals d, param p),
+                      d.volume,
+                      d.entry_type,
+                      d.profit,
+                      case when d.symbol like 'WDO%' then p.tarifaDol
+                           when d.symbol like 'WIN'  then p.tarifaWin
+                           else (d.fee + d.commission)*2 end tarifa,
+                      case when d.symbol like 'WDO%' then p.pedagioDol
+                           when d.symbol like 'WIN%' then p.pedagioWin
+                          else 0 end pedagio
+                 from mm_deals d, param p),
      resumo as (select d.symbol,
                        hora,
                        sum(d.volume)                       vol    ,
-                       round(sum(d.volume * d.tarifa  ),0) tarifa,
+                       round(sum(d.volume * d.tarifa  ),0) tarifa ,
                        round(sum(d.volume * d.pedagio ),0) pedagio,
                        sum(profit)                         profit ,
                        round(sum( d.profit            -
                                   d.volume * d.tarifa -
                                   d.volume * d.pedagio  ), 0) final
-                  FROM deals d
+                  from deals d
                  where d.entry_type = 1
-                 GROUP BY d.symbol, hora
-                 ORDER BY d.symbol, hora)
+                 group by d.symbol, hora
+                 order by d.symbol, hora)
 select r.*, round(r.final/r.vol, 2) final_por_contrato
 from resumo r
 --  order by final_por_contrato desc, hora
