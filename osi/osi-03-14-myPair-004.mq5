@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //|                                         osi-03-14-myPair-002.mq5 |
 //|                                                           marcoc |
 //|                             https://www.mql5.com/pt/users/marcoc |
@@ -18,19 +18,19 @@
 #property link      "http://www.os.org"
 #property version   "3.013"
 
-#include <Trade\SymbolInfo.mqh>
-#include <Math\Stat\Math.mqh>
-#include <oslib\osc\est\C00021Pairs.mqh>
-#include <oslib\osc-tick-util.mqh>
+#include <Trade/SymbolInfo.mqh>
+#include <Math/Stat/Math.mqh>
+#include <oslib/osc/est/C00021Pairs.mqh>
+#include <oslib/osc-tick-util.mqh>
+#include <oslib/osc/Log.mqh>
 
 //input int    QTD_BAR_PROC_HIST        = 0       ; // Quantidade de barras historicas a processar. Em modo DEBUG, convem deixar este valor baixo pra nao sobrecarregar o arquivo de log.
 input bool   GERAR_VOLUME           = false ; // se true, gera volume baseado nos ticks. Usa em papeis que nao informam volume, tais como o DJ30.
-input string PAIR2                  = "WDOJ21"; // segundo ativo do par. O primeiro é o do gráfico.
-//input string PAIR2                = "GBPUSD"; // par do simbolo do grafico.
-input int    PERIODOS_MEDIA           = 60   ; // quantidade de periodos para calcular a media do ratio.
-input double MU_STD1                  = 1.0  ; // qtd desvios do primeiro desvio padrao.
-input double MU_STD2                  = 2.0  ; // qtd desvios do segundo desvio padrao.
-input double MU_STD3                  = 3.0  ; // qtd desvios do terceiro desvio padrao.
+input string PAIR2                  = "EURUSD"; // segundo ativo do par. O primeiro é o do gráfico.
+input uint   PERIODOS_MEDIA         = 120  ; // quantidade de periodos para calcular a media do ratio.
+input double MU_STD1                = 1.0  ; // qtd desvios do primeiro desvio padrao.
+input double MU_STD2                = 2.0  ; // qtd desvios do segundo desvio padrao.
+input double MU_STD3                = 3.0  ; // qtd desvios do terceiro desvio padrao.
 
 
 #define OSI_FEIRA_SHORT_NAME "osi-03-14-myPair-004"
@@ -105,8 +105,7 @@ input double MU_STD3                  = 3.0  ; // qtd desvios do terceiro desvio
 CSymbolInfo     m_symb1     ;
 CSymbolInfo     m_symb2     ;
 bool            m_prochist  ; // para nao reprocessar o historico sempre que mudar de barra;
-C00021Pairs     m_par       ; // processando os dados atuais, por ticks
-C00021Pairs     m_parH      ; // para processar o historico (por rate)
+C00021Pairs     m_par       ; // para processamento de pares de ativos
 osc_tick_util   m_tick_util1; // para simular ticks de trade em bolsas que nao informam last/volume.
 osc_tick_util   m_tick_util2; // para simular ticks de trade em bolsas que nao informam last/volume.
 
@@ -159,17 +158,13 @@ int OnInit() {
    m_tick_util1.setTickSize( m_symb1.TickSize(), m_symb1.Digits() );
    m_tick_util2.setTickSize( m_symb2.TickSize(), m_symb2.Digits() );
 
-   m_par.initialize ( PERIODOS_MEDIA*PeriodSeconds() );
-   m_parH.initialize( PERIODOS_MEDIA                 );
-   
+   m_par.initialize ( PERIODOS_MEDIA, PERIOD_CURRENT );
    m_prochist = false; // indica se deve reprocessar o historico.
    setAsSeries(true);
    Print("ESTA EH VERSAO COMPILADA EM: ",__DATETIME__);
    
    return(INIT_SUCCEEDED);
 }
-
-
 
 void OnDeinit(const int i){
   MarketBookRelease( m_symb1.Name() );
@@ -204,89 +199,49 @@ int OnCalculate(const int        rates_total,
     //    setAsSeries(true);
     //}
 
+    double close2;
     //===============================================================================================
     // Processamento o tick da barra atual...
     //===============================================================================================
-    // obtendo ultimos dados de ticks...
-    if( !SymbolInfoTick  ( _Symbol,m_tick ) ){Print("Erro obtendo preco ", _Symbol,"..."); return prev_calculated;}// um tick por chamada a oncalculate [bova11]
-    if( !SymbolInfoTick  ( PAIR2,m_tick2  ) ){Print("Erro obtendo preco ", PAIR2  ,"..."); return prev_calculated;}// um tick por chamada a oncalculate [win...]
-    normalizar2trade() ; // soh normaliza se GERAR_VOLUME for true
-    
-    m_symb1.RefreshRates();
-    m_symb2.RefreshRates();
-    Comment(
-        "m_symb1.Name:",m_symb1.Name()," m_symb1.Last:",m_symb1.Last()," m_tick1.last:",m_tick.last ,"\n",
-        "m_symb2.Name:",m_symb2.Name()," m_symb2.Last:",m_symb2.Last()," m_tick2.last:",m_tick2.last,"\n"
-    );
-    
-    // atualizando o spread...
-    //double my_spread = log(m_tick.last) - log(m_tick2.last);
-    //double my_spread = m_par.calcSpread(m_tick, m_tick2);
-    
-    
-    if( rates_total != prev_calculated && !m_prochist){ 
+    if( rates_total != prev_calculated && !m_prochist){
         setAsSeries(false);
         // colocando o ultimo spread em todo o historico...
-        MqlRates  rates_array[1];
-        for( int i=prev_calculated; i<rates_total; i++ ){ 
-            
-            if(  CopyRates( 
-                            PAIR2         ,  // nome do ativo 
-                            PERIOD_CURRENT,  // período 
-                            time[i]       ,  // data e hora de início 
-                            1             ,  // quantidade de dados para copiar 
-                            rates_array      // array destino para copiar 
-                 ) > 0
-            ){
-                 //m_buf_spread[i]= log(close[i])-log(rates_array[0].close);
-                   m_buf_spread[i]= m_parH.calcSpread(close[i],rates_array[0].close,rates_array[0].time);
+        for( uint i=prev_calculated; i<(uint)rates_total; i++ ){
+
+            if(i < (rates_total - PERIODOS_MEDIA*6) ){continue;}
+
+            close2 = getClose(PAIR2, time[i]);
+            if(  close2 > 0 ){
+                m_buf_spread[i]= m_par.calcSpreadCompleto(close[i],close2,time[i]);
+                Log::info("rates_tot:"+(string)rates_total+" prev_calc:"+(string)prev_calculated+ " i:"+ (string)i+ " dt:"+ TimeToString(time[i])+ " preco1:"+ DoubleToString(close[i],5)+ " preco2:"+DoubleToString(close2,5) +
+                " Spread:" + DoubleToString(m_par.getSpread(),8) + " beta:"+ DoubleToString(m_par.getBeta(),5) + " coint:" + m_par.cointegrados(), __FUNCTION__ );
             }else{
-                  if( i>0 ){ 
-                      m_buf_spread[i]= m_buf_spread[i-1];
-                      Print("i:",i," Rate nao encontrado ao processar historico de ",PAIR2," para data:",time[i],". Usando rate anterior:",m_buf_spread[i-1]);
-                  }
+                 if( i>0 ){
+                     m_buf_spread[i]= m_buf_spread[i-1];
+                     Log::info("i:"+(string)i+" Rate nao encontrado ao processar historico de "+PAIR2+" para data:"+TimeToString(time[i])+". Usando spread anterior:"+DoubleToString(m_buf_spread[i-1],3), __FUNCTION__);
+                 }
             }
-            
+
             if( i>PERIODOS_MEDIA ){
-                setBuffersFromPar(i,m_parH);
-                
-                //ArrayCopy(m_vetMoments,m_buf_spread,0,i-PERIODOS_MEDIA,PERIODOS_MEDIA);
-                //if( MathMoments(m_vetMoments,m_mmean,m_mvariance,m_mskewness,m_mkurtosis) ){
-                //    m_mdp = MathSqrt(m_mvariance);
-                //    m_buf_media   [i] = m_mmean;
-                //    m_buf_std_pos1[i] = m_mmean+m_mdp*MU_STD1;
-                //    m_buf_std_neg1[i] = m_mmean-m_mdp*MU_STD1;
-                //    m_buf_std_pos2[i] = m_mmean+m_mdp*MU_STD2;
-                //    m_buf_std_neg2[i] = m_mmean-m_mdp*MU_STD2;
-                //    m_buf_std_pos3[i] = m_mmean+m_mdp*MU_STD3;
-                //    m_buf_std_neg3[i] = m_mmean-m_mdp*MU_STD3;
-                //}
+                setBuffersFromPar(i,m_par);
             }
          }
          m_prochist=true;
     }
     
-    //double my_spread = m_par.calcSpread(m_tick, m_tick2);
+    close2 = getClose(PAIR2);
+    m_buf_spread[0] = m_par.calcSpreadCompleto(close[rates_total-1],close2,time[rates_total-1]);
+    
     setAsSeries(true);
-    m_buf_spread[0] = m_par.calcSpread(m_tick, m_tick2);
-    
     setBuffersFromPar(0,m_par);
-    
-    //ArrayCopy(m_vetMoments,m_buf_spread,0,0,PERIODOS_MEDIA);
-    //if( MathMoments(m_vetMoments,m_mmean,m_mvariance,m_mskewness,m_mkurtosis) ){
-    //    m_mdp = MathSqrt(m_mvariance);
-    //    m_buf_media   [0] = m_mmean;
-    //    m_buf_std_pos1[0] = m_mmean+m_mdp*MU_STD1;
-    //    m_buf_std_neg1[0] = m_mmean-m_mdp*MU_STD1;
-    //    m_buf_std_pos2[0] = m_mmean+m_mdp*MU_STD2;
-    //    m_buf_std_neg2[0] = m_mmean-m_mdp*MU_STD2;
-    //    m_buf_std_pos3[0] = m_mmean+m_mdp*MU_STD3;
-    //    m_buf_std_neg3[0] = m_mmean-m_mdp*MU_STD3;
-    //}
     return(rates_total);
 }
 
 void setBuffersFromPar(int i, C00021Pairs& par){
+       if(i<0){
+          Print(__FUNCTION__, ":Indice invalido:", i);
+          return;
+       }
         
         m_mdp   = par.getSpreadStd();
         m_mmean = par.getSpreadMed();
@@ -301,64 +256,13 @@ void setBuffersFromPar(int i, C00021Pairs& par){
         m_buf_std_neg3[i] = m_mmean-m_mdp*MU_STD3;
 }
 
-/*
-//===============================================================================================
-// Processando o historico de ticks no oncalculate...
-//===============================================================================================
-void doOnCalculateHistorico(const int        p_rates_total    ,
-                            const int        p_prev_calculated,
-                            const datetime&  p_time[]         ){
-   MqlTick ticks[];
-   int     qtdTicks;
- //LOG_ONCALC_HIST;
-   setAsSeries(false);
-   zerarBufAll(p_prev_calculated);
-
-   // zerando lixo do historico...
-   for( int i=p_prev_calculated; i<p_rates_total; i++ ){zerarBufAll(i);}
-   Print("Feita a limpeza do historico desde a barra:"                   , p_prev_calculated              , " ateh a barra:", p_rates_total, "...");
-   Print("Iniciando processamento dos dados do historico, desde a barra:", p_rates_total-QTD_BAR_PROC_HIST, " ateh a barra:", p_rates_total, "...");
-
-   // processando o historico...
-   for( int i=p_prev_calculated; i<p_rates_total; i++ ){ // O -1 eh pra nao processar o periodo atual dentro do laco.
-
-      // durante os testes, seguimos somente com as ultimas n barras
-      // se prev_calculated eh zero, acontece erro ao buscar o tempo de fechamento da barra anterior
-      if( (p_rates_total-i) > QTD_BAR_PROC_HIST || i==0 ){
-         zerarBufAll(p_prev_calculated); continue;
-         //continue;
-      }
-
-      ///m_minion.fecharPeriodo(); // fechando o periodo anterior de coleta de estatisticas
-      qtdTicks = CopyTicksRange( _Symbol          , //const string     symbol_name,          // nome do símbolo
-                                 ticks            , //MqlTick&         ticks_array[],        // matriz para recebimento de ticks
-                                 COPY_TICKS_ALL   , //uint             flags=COPY_TICKS_ALL, // sinalizador que define o tipo de ticks obtidos
-                                 p_time[i-1]*1000 , //ulong            from_msc=0,           // data a partir da qual são solicitados os ticks
-                                 p_time[i  ]*1000); //ulong            to_msc=0              // data ate a qual são solicitados os ticks
-
-      for(int ind=0; ind<qtdTicks; ind++){
-
-       //m_minion .addTick(ticks [ind]);
-         //m_buf_media   [i] = 0;
-         //m_buf_std_pos [i] = 0;
-         //m_buf_std_neg [i] = 0;
-         m_buf_spread  [i] = 0; //m_minion2.getPrecoMedTrade()/m_minion.getPrecoMedTrade();
-
-        //===============================================================================================
-        // Imprimindo dados de depuracao...
-        //===============================================================================================
-       //imprimirComment();
-      }// final for processamento dos ticks
-
-      // mudou a barra, entao verificamos se eh necessario alterar o tamanho dos vetores de acumulacao de medias...
-      //m_minion.checkResize(0.3);
-
-   }// final for do processamento das barras
-
-   m_prochist = true; Print( "Historico processado :-)" );
-
-}//doOnCalculateHistorico.
-*/
+int getIndiceTime(const datetime& p_times[], const datetime p_time){
+  int len = ArraySize(p_times);
+  for(int i=1; i<len; i++){
+     if( p_time>p_times[i-1] && p_time<=p_times[i]) return i;
+  }
+  return -1;
+}
 
 void setAsSeries(bool modo){
      ArraySetAsSeries(m_buf_media   , modo );
@@ -371,17 +275,6 @@ void setAsSeries(bool modo){
      ArraySetAsSeries(m_buf_std_neg3, modo );
 }
 
-//void zerarBufForca(uint i){
-//   m_buf_media   [i] = 0;
-//   m_buf_spread  [i] = 0;
-//   m_buf_std_pos1[i] = 0;
-//   m_buf_std_neg1[i] = 0;
-//   m_buf_std_pos2[i] = 0;
-//   m_buf_std_neg2[i] = 0;
-//   m_buf_std_pos3[i] = 0;
-//   m_buf_std_neg3[i] = 0;
-//}
-
 void zerarBufAll(uint i){
    m_buf_media   [i] = 0;
    m_buf_spread  [i] = 0;
@@ -393,14 +286,27 @@ void zerarBufAll(uint i){
    m_buf_std_neg3[i] = 0;
 }
 
-// transforma o tick informativo em tick de trade. Usamos em mercados que nao informam volume ou last nos ticks.
-void normalizar2trade(){
-   if(GERAR_VOLUME){
-      //m_tick_util1.normalizar2trade(m_tick );
-      //m_tick_util2.normalizar2trade(m_tick2);
-      m_tick .last = m_tick .bid;
-      m_tick2.last = m_tick2.bid;
-   }
+double getClose(string symbol){
+   MqlRates rates_array[1];
+   if(CopyRates( symbol        , // nome do ativo
+                 PERIOD_CURRENT, // período
+                 0             , // posição de início
+                 1             , // quantidade de dados para copiar
+                 rates_array     // array destino para copiar
+                ) > 0
+      ) return rates_array[0].close;
+   return -1;
 }
 
+double getClose(string symbol, datetime dt){
+    MqlRates rates_array[1];
+    if(CopyRates( symbol        ,  // nome do ativo
+                  PERIOD_CURRENT,  // período
+                  dt            ,  // data e hora de início
+                  1             ,  // quantidade de dados para copiar
+                  rates_array      // array destino para copiar
+         ) > 0
+      ) return rates_array[0].close;
+   return -1;
+}
 //+------------------------------------------------------------------+

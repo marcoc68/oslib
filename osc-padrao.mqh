@@ -1,4 +1,4 @@
-﻿//+------------------------------------------------------------------+
+//+------------------------------------------------------------------+
 //|                                                   osc-padrao.mqh |
 //|                                                           marcoc |
 //|                             https://www.mql5.com/pt/users/marcoc |
@@ -36,8 +36,21 @@ public:
 //static bool isTkTra(MqlTick& tick){ return (  isTkBuy(tick) || isTkSel(tick)                 );} // Aconteceu uma compra ou uma venda
   static bool isTkTra(MqlTick& tick){ return (  isTkVol(tick) || isTkLas(tick) ||
                                                 isTkBuy(tick) || isTkSel(tick)                 );} // Aconteceu uma compra ou uma venda
-  
+
   uint getQtdTicksConsertados(){return m_qtd_tick_consertado;}
+
+  string strTick(MqlTick& tick){
+    return " ask:"   + (string)tick.ask      +
+           " bid:"   + (string)tick.bid      +
+           " last:"  + (string)tick.last     +
+           " vol:"   + (string)tick.volume   +
+           " isBuy:" + (string)isTkBuy(tick) +
+           " isSel:" + (string)isTkSel(tick) +
+           " isAsk:" + (string)isTkAsk(tick) +
+           " isBid:" + (string)isTkBid(tick) +
+           " isLas:" + (string)isTkLas(tick) +
+           " isVol:" + (string)isTkVol(tick);
+  }
   
   void consertarTickSemFlag(MqlTick& tick){
       // tick tem flag. atualizo tick anterior e termino...

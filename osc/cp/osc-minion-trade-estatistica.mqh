@@ -321,11 +321,9 @@ void osc_minion_trade_estatistica::print_posicoes(const datetime from, const dat
 
 
 //+------------------------------------------------------------------+
-//|                                                                  |
 //| Varre o historico de trades efetuados no periodo informado,      |
 //| calcula as tarifas aplicadas pela B3 por transacao, mantendo o   |
 //| resultado nas variaveis usadas para posterior consulta.          |
-//|                                                                  |
 //+------------------------------------------------------------------+
 void osc_minion_trade_estatistica::refresh(datetime from, datetime to){
 

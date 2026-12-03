@@ -22,7 +22,9 @@
 #define COPY_TICKS_ALL    2
 
 
+#ifndef __cplusplus
 #define __FUNCTION__ ""
+#endif
 #define __MQLBUILD__ ""
 
 #define input
@@ -31,7 +33,19 @@
 #define ulong    long
 #define uint     int
 #define ushort   short
+#ifdef __cplusplus
+#define string   char*
+#define MQL5_ARRAY_PARAMETER(type, name) type* name
+#define MQL5_ANY_ARRAY_PARAMETER(name) void* name
+#define MQL5_CONST_ANY_ARRAY_PARAMETER(name) const void* name
+#define MQL5_ANY_VALUE_PARAMETER(name) const void* name
+#else
 #define string   void
+#define MQL5_ARRAY_PARAMETER(type, name) type& name[]
+#define MQL5_ANY_ARRAY_PARAMETER(name) void& name[]
+#define MQL5_CONST_ANY_ARRAY_PARAMETER(name) const void& name[]
+#define MQL5_ANY_VALUE_PARAMETER(name) void name
+#endif
 
 enum ENUM_BOOK_TYPE{
 	BOOK_TYPE_SELL       ,//Ordem de venda (Offer)
@@ -266,23 +280,23 @@ datetime TimeCurrent();
 
 // define um tamanho novo para a primeira dimensao
 int  ArrayResize(
-   void&  array[],              // array passado por referência
+   MQL5_ANY_ARRAY_PARAMETER(array), // array passado por referência
    int    new_size,             // novo tamanho de array
    int    reserve_size=0        // valor do tamanho de reserva (excesso)
 );
 
 //  preenche um array com o valor especificado.
 void  ArrayFill(
-   void&  array[],      // array
+   MQL5_ANY_ARRAY_PARAMETER(array), // array
    int    start,        // índice de início
    int    count,        // número de elementos para preencher
-   void   value         // valor
+   MQL5_ANY_VALUE_PARAMETER(value) // valor
 );
 
 //Retorna um array de estruturas MqlBookInfo contendo registros da Profundidade de Mercado de um ativo especificado.
 bool  MarketBookGet(
    string        symbol,     // ativo
-   MqlBookInfo&  book[]      // referência para um array
+   MQL5_ARRAY_PARAMETER(MqlBookInfo, book) // referência para um array
 );
 
 //Entra uma mensagem no log do Expert Advisor. Parâmetros podem ser de qualquer tipo.
@@ -295,8 +309,8 @@ bool  MarketBookGet(
 
 //Copia um array em um outro array.
 int  ArrayCopy(
-   void&        dst_array[],         // array de destino
-   const void&  src_array[],         // array de origem
+   MQL5_ANY_ARRAY_PARAMETER(dst_array), // array de destino
+   MQL5_CONST_ANY_ARRAY_PARAMETER(src_array), // array de origem
    int          dst_start=0,         // índice de início do array destino a partir do qual se escreve
    int          src_start=0,         // primeiro índice de um array de origem
    int          count=WHOLE_ARRAY    // número de elementos
@@ -367,83 +381,9 @@ ulong  OrderGetTicket(
 //Para analisar o tick, é necessário verificar o campo flags, ele notifica sobre as alterações levadas a cabo.
 int  CopyTicksRange(
    const string     symbol_name,           // nome do símbolo
-   MqlTick&         ticks_array[],         // matriz para recebimento de ticks
+   MQL5_ARRAY_PARAMETER(MqlTick, ticks_array), // matriz para recebimento de ticks
    uint             flags=COPY_TICKS_ALL,  // sinalizador que define o tipo de ticks obtidos
    ulong            from_msc=0,            // data a partir da qual são solicitados os ticks
    ulong            to_msc=0               // data em que são solicitados os ticks
 );
-
-// A função vincula um buffer específico de indicador com um array unidimensional dinâmico do tipo double.
-bool  SetIndexBuffer(
-   int                    index,         // índice de buffer
-   double                 buffer[],      // array
-   ENUM_INDEXBUFFER_TYPE  data_type      // O que será o armazenado
-);
-
-//A função define o valor da propriedade correspondente da linha do indicador correspondente. A propriedade indicador deve ser do tipo double.
-bool  PlotIndexSetDouble(
-   int     plot_index,     // plotando o índice do estilo
-   int     prop_id,        // propriedade identificador
-   double  prop_value      // valor para ser definido
-);
-
-// Esta função retorna uma string com o nome do símbolo no gráfico corrente.
-string  Symbol() const;
-string _Symbol;
-
-//Esta função retorna o número de segundos em um período.
-int  PeriodSeconds(
-   ENUM_TIMEFRAMES  period=PERIOD_CURRENT      // período do gráfico
-);
-
-//A função define o valor da propriedade do indicador correspondente.
-//Propriedade do indicador deve ser do tipo string. Existem duas variantes da função.
-//Chamar especificando o identificador da propriedade.
-bool  IndicatorSetString(
-   ENUM_CUSTOMIND_PROPERTY_STRING prop_id,           // identificador
-   string                         prop_value         // valor a ser definido
-);
-
-//Chamar especificando o identificador e o modificador da propriedade.
-bool  IndicatorSetString(
-   int     prop_id,           // identificador
-   int     prop_modifier,     // modificador
-   string  prop_value         // valor a ser definido
-);
-
-//A função define o flag AS_SERIES para um objeto de um array dinâmico, e os elementos serão indexados como em timeseries.
-bool  ArraySetAsSeries(
-   const void& array[],    // array passado por referência
-   bool        flag        // true significa ordem reversa de indexação
-);
-
-//A função GetTickCount() retorna o número de milissegundos decorridos desde o inicialização do sistema.
-uint  GetTickCount();
-
-//Converte um valor numérico em string de texto.
-string  DoubleToString(
-   double  value,      // número
-   int     digits=8    // numero de dígitos depois do ponto decimal
-);
-
-//Substitui todas as substrings encontradas de uma string por uma seqüência de símbolos.
-int  StringReplace(
-   string&         str,              // a string na qual substrings serão substituídas
-   const string    find,             // a substring procurada
-   const string    replacement       // a substring que será inserida nas posições encontradas
-);
-
-//Fornece o fechamento da Profundidade de Mercado (DOM) para um ativo selecionado, e cancela a
-//subscrição para receber notificações de alteração na DOM (Depth of Market).
-bool  MarketBookRelease(
-   string  symbol      // ativo
-);
-
-//Converte um valor contendo hora em segundos decorridos deste 01.01.1970 em uma string de formato "yyyy.mm.dd hh:mi".
-string  TimeToString(
-   datetime  value,                           // número
-   int       mode=TIME_DATE|TIME_MINUTES      // formato de saída
-);
-
-
 
