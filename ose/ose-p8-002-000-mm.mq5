@@ -16,6 +16,16 @@
 //| DecaiFluxo     0.95  0.95  0.99  0.99 Mais negócios, mais memória        |
 //| DecaiVolat     0.98  0,98  0,99  0,99 Mais negócios, mais memória        |
 //| SpreadMaxTicks 4     4     3     3                                       |
+//|                                                                          |
+//|                                                                          |
+//| 1 Tick         5.0   0.50                                                |
+//| 1 Pto          1.0   0.001                                               |
+//| 1 Tick         5 Pt  0.5 Pt                                              |
+//| 1 Tick(R$)     1,0    5,0                                                |
+//| 1 Pto(R$)      0,20  10,0                                                |
+//|                                                                          |
+//|                                                                          |
+//|                                                                          |
 //+------------------------------------------------------------------+
 #property copyright "Market Maker preco justo"
 #property version   "1.04"
@@ -204,7 +214,7 @@ int ValidarParametrosInicializacao()
       return INIT_PARAMETERS_INCORRECT;
    }
 
-   if(TARIFA < 0) {
+   if(InpTarifa < 0) {
       Print("TARIFA não pode ser negativa");
       return INIT_PARAMETERS_INCORRECT;
    }
@@ -248,7 +258,7 @@ bool AbrirSessaoColeta() {
    osc_mm_session_metadata metadata;
    metadata.ea_version = MM_EA_VERSION;
    metadata.account_currency = AccountInfoString(ACCOUNT_CURRENCY);
-   metadata.tarifa = TARIFA;
+   metadata.InpTarifa = InpTarifa;
    metadata.queue_penalty = InpPedagioFila;
    metadata.queue_penalty_unit = (int)MM_PENALTY_PER_CONTRACT;
    metadata.symbol_tick_size = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
@@ -407,7 +417,7 @@ int OnInit() {
    trade.SetTypeFilling(ORDER_FILLING_RETURN); // padrão para ordens limite na B3
    g_minIni = MinutosHM(InpInicio);
    g_minFim = MinutosHM(InpFim);
-   g_saldoDiario.Configurar(_Symbol, InpMagic, TARIFA, InpPedagioFila);
+   g_saldoDiario.Configurar(_Symbol, InpMagic, InpTarifa, InpPedagioFila);
    g_saldoDiario.CarregarInicial();
    if(InpGravarSessaoBanco && !AbrirSessaoColeta()) {
       EventKillTimer();
@@ -605,7 +615,7 @@ void AtualizarPainelConta()
    string painel = "Conta: "
                  + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
                  + " - " + AccountInfoString(ACCOUNT_SERVER)
-                 + "\nSímbolo: " + _Symbol
+                 + "\nSímbolo: " + _Symbol + " _Point(" + DoubleToString(_Point, 5) + ")" + " Tick(" + DoubleToString(g_tick, 5) + ")"
                  + "\nQtd contratos no dia: ";
    if(g_saldoDiario.resumoIndisponivel()) {
       painel += "indisponível"
@@ -952,7 +962,7 @@ void RegistrarDeal(ulong deal){
 double ResultadoDia(){
    double resultado = g_saldoDiario.ResultadoEa();
    if(PositionSelect(_Symbol))
-      resultado += PositionGetDouble(POSITION_PROFIT) + InpCustoRT;
+      resultado += PositionGetDouble(POSITION_PROFIT) + InpTarifa + InpPedagioFila;
    return resultado;
 }
 
