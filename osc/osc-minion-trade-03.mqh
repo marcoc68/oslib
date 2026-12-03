@@ -98,7 +98,7 @@ public:
    
    ulong manterOrdemLimitadaEntornoDe(string symbol, ENUM_ORDER_TYPE order_type, string comment, double value, double room, double vol); // Mantem uma ordem limitada em torno do valor informado, cancelando outras ordens em niveis de preco diferentes.
    ulong manterOrdemLimitadaNoRoom(ENUM_ORDER_TYPE order_type, string comment, double value, double room, double vol); // Mantem uma ordem limitada em torno do valor informado, e em direcao ao melhor bid/ask.
-   
+
    bool cancelarOrdem                             (ulong  ticket                   );//cancela a ordem que tem o ticket informado no parametro.
    void cancelarOrdensDuplicadas                  (            ENUM_ORDER_TYPE tipo);//cancela ordens pendentes do tipo informado
    void cancelarOrdens                            (            ENUM_ORDER_TYPE tipo);//cancela ordens pendentes do tipo informado
@@ -272,7 +272,7 @@ bool osc_minion_trade::enviarOrdemAMercado(double val, ENUM_ORDER_TYPE tipo, str
    if(tipo == ORDER_TYPE_BUY ) { price=m_symb.Ask(); stp = m_stp ; tkp = m_tkp ; }
 
    m_treq.action       = TRADE_ACTION_DEAL;                          // immediate order execution
-   m_treq.price                   = m_symb.NormalizePrice(price);                // latest ask price
+   m_treq.price                   = m_symb.NormalizePrice(price);              // latest ask price
    if( m_stp != 0.0 ){ m_treq.sl  = m_symb.NormalizePrice(price - stp); }      // Stop Loss
    if( m_tkp != 0.0 ){ m_treq.tp  = m_symb.NormalizePrice(price + tkp); }      // Take Profit
    m_treq.symbol       = m_symb_str;                                    // currency pair
@@ -393,20 +393,20 @@ bool osc_minion_trade::enviarOrdemPendente(ENUM_ORDER_TYPE tipo, double val, dou
    if( m_async ){
       if ( OrderSendAsync(m_treq,m_tres) ){ return true;  }
    }else{
-      if ( OrderSend     (m_treq,m_tres) ){ 
+      if ( OrderSend     (m_treq,m_tres) ){
          if( OrderSelect(m_tres.order) ){
-             Print(":-| ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",val,",",volume, ",",obs, ",", tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msgerro=",m_tres.comment," commentOrder=", obs, " STATE:", EnumToString( (ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE) ) );
+             Print(":-| ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",val,",",volume, ",",obs, ",", tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msg=",m_tres.comment," commentOrder=", obs, " STATE:", EnumToString( (ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE) ) );
          }
-         return true;  
+         return true;
       }
    }
    
    if( m_tres.retcode == TRADE_RETCODE_INVALID_PRICE && tentativas < MAX_TENTATIVAS_CORRECAO_INVALID_PRICE ){
-        Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",val,",",volume, ",",obs, ",", tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msgerro=",m_tres.comment," commentOrder=", obs);
+        Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",val,",",volume, ",",obs, ",", tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msg=",m_tres.comment," commentOrder=", obs);
         return enviarOrdemPendente(tipo, m_treq.price, m_treq.volume, m_treq.comment, ++tentativas);
    }
    Alert(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",val,",",volume, ",",obs, ",", tentativas,") ERRO SOLIC ORD ",GetLastError(),":",m_tres.retcode,":",m_tres.comment);
-   Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",val,",",volume, ",",obs, ",", tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msgerro=",m_tres.comment," commentOrder=", obs);
+   Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",val,",",volume, ",",obs, ",", tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msg=",m_tres.comment," commentOrder=", obs);
 
    //if( m_tres.retcode == TRADE_RETCODE_TOO_MANY_REQUESTS ){
        // duas linhas abaixo comentadas em 25/03/2021.
@@ -513,7 +513,6 @@ bool osc_minion_trade::enviarOrdemPendenteRajada(ENUM_ORDER_TYPE tipo         ,
 //   return alterarOrdem( int ticket, price); 
 //}
 
-
 // altera preco da ordem pendente...
 bool osc_minion_trade::alterarPrecoOrdem(double price){ return alterarOrdem(m_treq.type, price); }
 
@@ -602,11 +601,11 @@ bool osc_minion_trade::alterarOrdem(ENUM_ORDER_TYPE tipo, double price, double v
    //Print(":-( ",__FUNCTION__,"(",tipo, ",",price,",",volume, ",",order_ticket,",",newComment,") retcode=",m_tres.retcode," lastError=",GetLastError()," order=",m_treq.order," comment=",m_tres.comment);
 
    if( m_tres.retcode == TRADE_RETCODE_INVALID_PRICE && tentativas < MAX_TENTATIVAS_CORRECAO_INVALID_PRICE ){
-        Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",price,",",volume, ",",order_ticket, ",", newComment,",",tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msgerro=",m_tres.comment," commentOrder=", newComment);
+        Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",price,",",volume, ",",order_ticket, ",", newComment,",",tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msge=",m_tres.comment," commentOrder=", newComment);
         return alterarOrdem(tipo, price, volume, order_ticket,newComment="", ++tentativas );
    }
-   Alert(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",price,",",volume, ",",order_ticket, ",", newComment,",",tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msgerro=",m_tres.comment," commentOrder=", newComment);
-   Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",price,",",volume, ",",order_ticket, ",", newComment,",",tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msgerro=",m_tres.comment," commentOrder=", newComment);
+   Alert(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",price,",",volume, ",",order_ticket, ",", newComment,",",tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msge=",m_tres.comment," commentOrder=", newComment);
+   Print(":-( ",m_symb_str,":",__FUNCTION__,"(",EnumToString(tipo), ",",price,",",volume, ",",order_ticket, ",", newComment,",",tentativas,") retcode=",m_tres.retcode," deal=",m_tres.deal," order=",m_tres.order," msge=",m_tres.comment," commentOrder=", newComment);
    
    return false;
 }
@@ -730,12 +729,12 @@ bool osc_minion_trade::tenhoOrdemLimitada(double value, ENUM_ORDER_TYPE type){
         if( (order_ticket = OrderGetTicket(i) )>0 ){
 
             StringConcatenate(texto,
-              "\nAnalisando ", OrderGetString (ORDER_SYMBOL), 
+              "\nAnalisando ", OrderGetString (ORDER_SYMBOL),
               " preco:", OrderGetDouble (ORDER_PRICE_OPEN),
               " type:", EnumToString( (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE) ),
               " state:", EnumToString( (ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE) ),
               " pend:", orderStatePendente( (ENUM_ORDER_STATE)OrderGetInteger(ORDER_STATE) ) );
-            
+
             if(  OrderGetString (ORDER_SYMBOL    ) == m_symb_str            &&
                  OrderGetDouble (ORDER_PRICE_OPEN) == value                 &&
 (ENUM_ORDER_TYPE)OrderGetInteger(ORDER_TYPE      ) == type                  &&
@@ -1521,15 +1520,15 @@ double osc_minion_trade::tenhoOrdemLimitadaDeVendaMenorQue(double value, string 
 //| Verifica se tenho uma ordem limitada de venda MENOR ou IGUAL ao valor especificado.   |
 //+---------------------------------------------------------------------------------------+
 double osc_minion_trade::tenhoOrdemLimitadaDeVendaMenorOuIgual(double value){
-   
+
    if( OrdersTotal() == 0 ) return 0;
-   
+
    ulong order_ticket = 0;
    double price_open;
 
-//--- passaando por todas as ordens pendentes 
-   for(int i=OrdersTotal()-1; i>=0; i--){ 
-      if( (order_ticket = OrderGetTicket(i) )>0 ){ 
+//--- passaando por todas as ordens pendentes
+   for(int i=OrdersTotal()-1; i>=0; i--){
+      if( (order_ticket = OrderGetTicket(i) )>0 ){
 
           if(  OrderGetString (ORDER_SYMBOL  ) == m_symb_str            &&
                OrderGetInteger(ORDER_TYPE    ) == ORDER_TYPE_SELL_LIMIT &&
@@ -1550,15 +1549,15 @@ double osc_minion_trade::tenhoOrdemLimitadaDeVendaMenorOuIgual(double value){
 //| Verifica se tenho uma ordem limitada de compra MAIOR ou IGUAL ao valor especificado.  |
 //+---------------------------------------------------------------------------------------+
 double osc_minion_trade::tenhoOrdemLimitadaDeCompraMaiorOuIgual(double value){
-   
+
    if( OrdersTotal() == 0 ) return 0;
-   
+
    ulong order_ticket = 0;
    double price_open;
 
-//--- passaando por todas as ordens pendentes 
-   for(int i=OrdersTotal()-1; i>=0; i--){ 
-      if( (order_ticket = OrderGetTicket(i) )>0 ){ 
+//--- passaando por todas as ordens pendentes
+   for(int i=OrdersTotal()-1; i>=0; i--){
+      if( (order_ticket = OrderGetTicket(i) )>0 ){
 
           if(  OrderGetString (ORDER_SYMBOL  ) == m_symb_str           &&
                OrderGetInteger(ORDER_TYPE    ) == ORDER_TYPE_BUY_LIMIT &&
@@ -1733,7 +1732,7 @@ ulong osc_minion_trade:: manterOrdemLimitadaEntornoDe(string symbol, ENUM_ORDER_
    if( order_found > 0 ){
        // cancelamos as demais ordens, exceto a encontrada ou a modificada...
        cancelarOrdens(symbol, order_type, comment, order_found);
-       return order_found; 
+       return order_found;
    }
    
    //Print("order_candidate=",order_candidate," order_found=",order_found, " ...");

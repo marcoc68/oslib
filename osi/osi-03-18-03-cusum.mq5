@@ -21,7 +21,6 @@
 #include <oslib\osc-tick-util.mqh>
 #include <oslib\os-lib.mq5>
 #include <oslib\osc\est\osc-estatistic3.mqh>
-#include <oslib\osc-tick-util.mqh>
 #include <oslib\osc\est\c00101cusum.mqh>
 
 input bool   DEBUG                   = false ; // se true, grava informacoes de debug no log.
@@ -265,7 +264,7 @@ int OnCalculate(const int        rates_total,
       calcC(m_minion.getLogRetTrade());
 
       m_bufPrecoMedio    [0] = 0            ;
-      m_bufStrikeMais    [0] = 0 + m_c_mais ;  // log(m_c_mais ); //( (m_c_mais >1)?log(m_c_mais ):m_c_mais  );
+      m_bufStrikeMais    [0] = 0 + m_c_mais ; // log(m_c_mais ); //( (m_c_mais >1)?log(m_c_mais ):m_c_mais  );
       m_bufStrikeMenos   [0] = 0 - m_c_menos; // log(m_c_menos); //( (m_c_menos>1)?log(m_c_menos):m_c_menos );
 
 

@@ -22,7 +22,9 @@
 #define COPY_TICKS_ALL    2
 
 
+#ifndef __cplusplus
 #define __FUNCTION__ ""
+#endif
 #define __MQLBUILD__ ""
 
 #define input
@@ -31,7 +33,19 @@
 #define ulong    long
 #define uint     int
 #define ushort   short
+#ifdef __cplusplus
+#define string   char*
+#define MQL5_ARRAY_PARAMETER(type, name) type* name
+#define MQL5_ANY_ARRAY_PARAMETER(name) void* name
+#define MQL5_CONST_ANY_ARRAY_PARAMETER(name) const void* name
+#define MQL5_ANY_VALUE_PARAMETER(name) const void* name
+#else
 #define string   void
+#define MQL5_ARRAY_PARAMETER(type, name) type& name[]
+#define MQL5_ANY_ARRAY_PARAMETER(name) void& name[]
+#define MQL5_CONST_ANY_ARRAY_PARAMETER(name) const void& name[]
+#define MQL5_ANY_VALUE_PARAMETER(name) void name
+#endif
 
 enum ENUM_BOOK_TYPE{
 	BOOK_TYPE_SELL       ,//Ordem de venda (Offer)
@@ -141,6 +155,61 @@ enum ENUM_DEAL_TYPE{ // Tipo de operação (deal)
 	DEAL_TAX	                       //	Cálculo do imposto
 };
 
+enum ENUM_INDEXBUFFER_TYPE{
+	INDICATOR_DATA        , // Dados para desenho
+	INDICATOR_COLOR_INDEX , // Cor
+	INDICATOR_CALCULATIONS  // Buffers auxiliares para cálculos intermediários
+};
+
+enum ENUM_PLOT_PROPERTY_DOUBLE{
+	PLOT_EMPTY_VALUE //Um valor vazio para plotagem, para a qual não há desenho. O tipo desta propriedade é double.
+};
+
+// Todas as janelas de tempo (timeframes) pré-definidas de gráficos têm identificadores únicos.
+// O identificador PERIOD_CURRENT significa o período corrente de um gráfico, no qual um programa MQL5 está rodando.
+enum ENUM_TIMEFRAMES{
+	PERIOD_CURRENT	,//	Janela de tempo corrente
+	PERIOD_M1     	,//	1 minuto
+	PERIOD_M2     	,//	2 minutos
+	PERIOD_M3     	,//	3 minutos
+	PERIOD_M4     	,//	4 minutos
+	PERIOD_M5	  	,//	5 minutos
+	PERIOD_M6	  	,//	6 minutos
+	PERIOD_M10		,//	10 minutos
+	PERIOD_M12		,//	12 minutos
+	PERIOD_M15		,//	15 minutos
+	PERIOD_M20		,//	20 minutos
+	PERIOD_M30		,//	30 minutos
+	PERIOD_H1		,//	1 hora
+	PERIOD_H2		,//	2 horas
+	PERIOD_H3		,//	3 horas
+	PERIOD_H4		,//	4 horas
+	PERIOD_H6		,//	6 horas
+	PERIOD_H8		,//	8 horas
+	PERIOD_H12		,//	12 horas
+	PERIOD_D1		,//	1 dia
+	PERIOD_W1		,//	1 semana
+	PERIOD_MN1		 //	1 mês
+};
+
+// Este enum nao existe. Criei porque nao encontrei na documentacao.
+enum ENUM_TIME_TYPE{
+	TIME_DATE,
+	TIME_MINUTES,
+	TIME_SECONDS
+};
+
+enum ENUM_CUSTOMIND_PROPERTY_STRING{
+INDICATOR_SHORTNAME, // Nome do indicador abreviado string
+INDICATOR_LEVELTEXT  // Nível de descrição          string modificador = número de nível
+};
+
+enum ENUM_INIT_RETCODE{
+	INIT_SUCCEEDED           ,
+	INIT_FAILED              ,
+	INIT_PARAMETERS_INCORRECT,
+	INIT_AGENT_NOT_SUITABLE
+};
 
 struct MqlDateTime{
    int year;           // Ano
@@ -211,23 +280,23 @@ datetime TimeCurrent();
 
 // define um tamanho novo para a primeira dimensao
 int  ArrayResize(
-   void&  array[],              // array passado por referência
+   MQL5_ANY_ARRAY_PARAMETER(array), // array passado por referência
    int    new_size,             // novo tamanho de array
    int    reserve_size=0        // valor do tamanho de reserva (excesso)
 );
 
 //  preenche um array com o valor especificado.
 void  ArrayFill(
-   void&  array[],      // array
+   MQL5_ANY_ARRAY_PARAMETER(array), // array
    int    start,        // índice de início
    int    count,        // número de elementos para preencher
-   void   value         // valor
+   MQL5_ANY_VALUE_PARAMETER(value) // valor
 );
 
 //Retorna um array de estruturas MqlBookInfo contendo registros da Profundidade de Mercado de um ativo especificado.
 bool  MarketBookGet(
    string        symbol,     // ativo
-   MqlBookInfo&  book[]      // referência para um array
+   MQL5_ARRAY_PARAMETER(MqlBookInfo, book) // referência para um array
 );
 
 //Entra uma mensagem no log do Expert Advisor. Parâmetros podem ser de qualquer tipo.
@@ -240,8 +309,8 @@ bool  MarketBookGet(
 
 //Copia um array em um outro array.
 int  ArrayCopy(
-   void&        dst_array[],         // array de destino
-   const void&  src_array[],         // array de origem
+   MQL5_ANY_ARRAY_PARAMETER(dst_array), // array de destino
+   MQL5_CONST_ANY_ARRAY_PARAMETER(src_array), // array de origem
    int          dst_start=0,         // índice de início do array destino a partir do qual se escreve
    int          src_start=0,         // primeiro índice de um array de origem
    int          count=WHOLE_ARRAY    // número de elementos
@@ -312,7 +381,7 @@ ulong  OrderGetTicket(
 //Para analisar o tick, é necessário verificar o campo flags, ele notifica sobre as alterações levadas a cabo.
 int  CopyTicksRange(
    const string     symbol_name,           // nome do símbolo
-   MqlTick&         ticks_array[],         // matriz para recebimento de ticks
+   MQL5_ARRAY_PARAMETER(MqlTick, ticks_array), // matriz para recebimento de ticks
    uint             flags=COPY_TICKS_ALL,  // sinalizador que define o tipo de ticks obtidos
    ulong            from_msc=0,            // data a partir da qual são solicitados os ticks
    ulong            to_msc=0               // data em que são solicitados os ticks
