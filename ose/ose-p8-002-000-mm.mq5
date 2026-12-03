@@ -8,24 +8,24 @@
 //|  - Validar inicialmente em conta demo: sem book no Tester        |
 //|                                                                  |
 //| Valores iniciais sugeridos (ajuste com seus dados):              |
-//|                WIN   WDO   MES   MNQ                                     |
-//| CustoRT        2.5   0.25  0.08  0.20  (ptos, ida e volta, sem corretag) |
-//| Margem         1.0   0.25  0.05  0.05                                    |
-//| Beta           2.0   0.5   0.10  0.10                                    |
-//| K              0.5   0.1   0.05  0.05                                    |
-//| DecaiFluxo     0.95  0.95  0.99  0.99 Mais negócios, mais memória        |
-//| DecaiVolat     0.98  0,98  0,99  0,99 Mais negócios, mais memória        |
-//| SpreadMaxTicks 4     4     3     3                                       |
-//|                                                                          |
-//|                                                                          |
-//| 1 Tick         5.0   0.50                                                |
-//| 1 Pto          1.0   0.001                                               |
-//| 1 Tick         5 Pt  0.5 Pt                                              |
-//| 1 Tick(R$)     1,0    5,0                                                |
-//| 1 Pto(R$)      0,20  10,0                                                |
-//|                                                                          |
-//|                                                                          |
-//|                                                                          |
+//|                WIN   WDO   MES   MNQ                                      |
+//| CustoRT        2.5   0.25  0.08  0.20  (ptos, ida e volta, sem corretagem)|
+//| Margem         1.0   0.5   0.05  0.05  (quanto queremos ganhar)           |
+//| Beta           2.0   0.5   0.10  0.10  (pontos por unidade de fluxo )     |
+//| K              0.5   0.5   0.05  0.05  (pontos por volume na posicao)     |
+//| DecaiFluxo     0.95  0.95  0.99  0.99 Mais negócios, mais memória         |
+//| DecaiVolat     0.98  0,98  0,99  0,99 Mais negócios, mais memória         |
+//| SpreadMaxTicks 4     4     3     3                                        |
+//|                                                                           |
+//|                                                                           |
+//| 1 Tick         5.0   0.50                                                 |
+//| 1 Pto          1.0   0.001                                                |
+//| 1 Tick         5 Pt  0.5 Pt                                               |
+//| 1 Tick(R$)     1,0    5,0                                                 |
+//| 1 Pto(R$)      0,20  10,0                                                 |
+//|                                                                           |
+//|                                                                           |
+//|                                                                           |
 //+------------------------------------------------------------------+
 #property copyright "Market Maker preco justo"
 #property version   "1.04"
@@ -62,7 +62,7 @@ input double InpK              = 0.5;      // K:Pontos de deslocamento por contr
 //--- Cotação
 input group "Cotação"
 input double InpCustoRT        = 2.4;      // CustoRT: Custo ida e volta em pontos (taxas + corretagem) (win=0,5 e wdo = 2.5)
-input double TARIFA            = 2.4;      // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
+input double InpTarifa         = 2.4;      // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
 input double InpMargem         = 1.0;      // Margem: Lucro mínimo desejado em pontos
 input double InpFatorVolat     = 1.0;      // FatorVolat:Quanto afastar as cotações quando o mercado agita
 input double InpDecaiVolat     = 0.98;     // DecaiVolat:Memória da volatilidade

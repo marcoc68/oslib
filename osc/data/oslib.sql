@@ -13,7 +13,7 @@ order by d.session_id desc;
 select * from mm_sessions;
 
 -- performance no decorrer do tempo
-with param as (select 2.5 tarifaDol, 2.5 pedagioDol, 0.5 tarifaWin, 0.5 pedagioWin), -- meio pedagio
+with param as (select 2.5 tarifaDol, 3 pedagioDol, 0.5 tarifaWin, 0.5 pedagioWin), -- meio pedagio
 -- with param as (select 2.4 tarifaDol, 0   pedagioDol, 0.5 tarifaWin, 0   pedagioWin), -- sem pedagio
 -- with param as (select 2.4 tarifaDol, 5   pedagioDol, 0.5 tarifaWin, 1   pedagioWin), -- um pedagio
      deals as (select d.symbol,
@@ -48,6 +48,6 @@ with param as (select 2.5 tarifaDol, 2.5 pedagioDol, 0.5 tarifaWin, 0.5 pedagioW
                  group by d.symbol, hora
                  order by d.symbol, hora)
 select r.*, round(r.final/r.vol, 2) final_por_contrato
-from resumo r
---  order by final_por_contrato desc, hora
+  from resumo r
+ order by hora
 ;
