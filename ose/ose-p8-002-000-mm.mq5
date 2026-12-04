@@ -258,7 +258,7 @@ bool AbrirSessaoColeta() {
    osc_mm_session_metadata metadata;
    metadata.ea_version = MM_EA_VERSION;
    metadata.account_currency = AccountInfoString(ACCOUNT_CURRENCY);
-   metadata.InpTarifa = InpTarifa;
+   metadata.tarifa = InpTarifa;
    metadata.queue_penalty = InpPedagioFila;
    metadata.queue_penalty_unit = (int)MM_PENALTY_PER_CONTRACT;
    metadata.symbol_tick_size = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
@@ -1354,6 +1354,26 @@ void AplicarLimiteTakeProfit(DadosCotacao &cotacao){
 }
 
 //+------------------------------------------------------------------+
+void afastarSaidaDoPrecoEntrada(DadosCotacao &cotacao){
+   if(cotacao.posicao == 0 || !PositionSelect(_Symbol)){
+      return;
+   }
+
+   double precoEntrada = PositionGetDouble(POSITION_PRICE_OPEN);
+   if(precoEntrada <= 0 || g_tick <= 0){
+      return;
+   }
+
+   if(cotacao.posicao > 0
+      && NormalizeDouble(cotacao.precoAsk, _Digits) == NormalizeDouble(precoEntrada, _Digits)){
+      cotacao.precoAsk = NormalizeDouble(cotacao.precoAsk + g_tick, _Digits);
+   } else if(cotacao.posicao < 0
+             && NormalizeDouble(cotacao.precoBid, _Digits) == NormalizeDouble(precoEntrada, _Digits)){
+      cotacao.precoBid = NormalizeDouble(cotacao.precoBid - g_tick, _Digits);
+   }
+}
+
+//+------------------------------------------------------------------+
 long RegistrarAmostra(DadosCotacao &cotacao){
    if(!InpGravarSessaoBanco || !g_db.SessionOpen())
       return 0;
@@ -1422,6 +1442,7 @@ void AtualizarOrdemRedutoraSpreadExcessivo(DadosCotacao &cotacao){
    else
       cotacao.precoBid = cotacao.melhorBid;
 
+   afastarSaidaDoPrecoEntrada(cotacao);
    AtualizarOrdensPorInventario(cotacao);
 }
 
@@ -1465,6 +1486,7 @@ void Recalcular(bool reavaliacaoImediata = false){
    CalcularSinais(cotacao);
    CalcularPrecosOrdens(cotacao);
    AplicarLimiteTakeProfit(cotacao);
+   afastarSaidaDoPrecoEntrada(cotacao);
    if(RegistrarAmostra(cotacao) > 0)
       g_saude.samples_written++;
    g_saude.cycles_quoted++;
