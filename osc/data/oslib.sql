@@ -13,7 +13,7 @@ order by d.session_id desc;
 select * from mm_sessions;
 
 -- performance no decorrer do tempo
-with param as (select 2.5 tarifaDol, 3 pedagioDol, 0.5 tarifaWin, 0.5 pedagioWin), -- meio pedagio
+with param as (select 2.5 tarifaDol, 3 pedagioDol, 0.6 tarifaWin, 0.5 pedagioWin), -- meio pedagio
 -- with param as (select 2.4 tarifaDol, 0   pedagioDol, 0.5 tarifaWin, 0   pedagioWin), -- sem pedagio
 -- with param as (select 2.4 tarifaDol, 5   pedagioDol, 0.5 tarifaWin, 1   pedagioWin), -- um pedagio
      deals as (select d.symbol,
@@ -28,7 +28,7 @@ with param as (select 2.5 tarifaDol, 3 pedagioDol, 0.5 tarifaWin, 0.5 pedagioWin
                       d.entry_type,
                       d.profit,
                       case when d.symbol like 'WDO%' then p.tarifaDol
-                           when d.symbol like 'WIN'  then p.tarifaWin
+                           when d.symbol like 'WIN%' then p.tarifaWin
                            else (d.fee + d.commission)*2 end tarifa,
                       case when d.symbol like 'WDO%' then p.pedagioDol
                            when d.symbol like 'WIN%' then p.pedagioWin

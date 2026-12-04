@@ -11,8 +11,8 @@
 //|                WIN   WDO   MES   MNQ                                      |
 //| CustoRT        2.5   0.25  0.08  0.20  (ptos, ida e volta, sem corretagem)|
 //| Margem         1.0   0.5   0.05  0.05  (quanto queremos ganhar)           |
-//| Beta           2.0   0.5   0.10  0.10  (pontos por unidade de fluxo )     |
-//| K              0.5   0.5   0.05  0.05  (pontos por volume na posicao)     |
+//| Beta           5.0   0.5   0.10  0.10  (pontos por unidade de fluxo )     |
+//| K              5.0   0.5   0.05  0.05  (pontos por volume na posicao)     |
 //| DecaiFluxo     0.95  0.95  0.99  0.99 Mais negócios, mais memória         |
 //| DecaiVolat     0.98  0,98  0,99  0,99 Mais negócios, mais memória         |
 //| SpreadMaxTicks 4     4     3     3                                        |
