@@ -306,8 +306,7 @@ bool AbrirSessaoColeta() {
 }
 
 //+------------------------------------------------------------------+
-bool InicializarMemoriaVolatilidade()
-{
+bool InicializarMemoriaVolatilidade(){
    g_capacidadeRetornosVolat = (int)MathCeil(30000.0 / InpIntervaloMs) + 16;
    if(ArrayResize(g_tempoRetornoVolat, g_capacidadeRetornosVolat) != g_capacidadeRetornosVolat)
       return false;
@@ -317,8 +316,7 @@ bool InicializarMemoriaVolatilidade()
 }
 
 //+------------------------------------------------------------------+
-void AtualizarVolatilidadeRealizada(double mid, ulong agoraMs)
-{
+void AtualizarVolatilidadeRealizada(double mid, ulong agoraMs){
    while(g_inicioVolat1s < g_totalRetornosVolat
          && agoraMs - g_tempoRetornoVolat[(int)(g_inicioVolat1s % g_capacidadeRetornosVolat)] > 1000) {
       g_somaVolat1s -= g_valorRetornoVolat[(int)(g_inicioVolat1s % g_capacidadeRetornosVolat)];
@@ -356,8 +354,7 @@ void AtualizarVolatilidadeRealizada(double mid, ulong agoraMs)
 }
 
 //+------------------------------------------------------------------+
-void AtualizarIndicadoresTendencia(ulong agoraMs)
-{
+void AtualizarIndicadoresTendencia(ulong agoraMs){
    datetime barraAtual = iTime(_Symbol, PERIOD_M1, 0);
    if(barraAtual == g_ultimaBarraIndicador
       && g_sinais.indicators_available > 0)
@@ -375,12 +372,9 @@ void AtualizarIndicadoresTendencia(ulong agoraMs)
    double atr[1];
    double emaAtual[1];
    double emaAnterior[1];
-   if(CopyBuffer(g_atrHandle, 0, 1, 1, atr) != 1)
-      return;
-   if(CopyBuffer(g_emaHandle, 0, 1, 1, emaAtual) != 1)
-      return;
-   if(CopyBuffer(g_emaHandle, 0, MM_EMA_SLOPE_BARS + 1, 1, emaAnterior) != 1)
-      return;
+   if(CopyBuffer(g_atrHandle, 0, 1, 1, atr) != 1) return;
+   if(CopyBuffer(g_emaHandle, 0, 1, 1, emaAtual) != 1) return;
+   if(CopyBuffer(g_emaHandle, 0, MM_EMA_SLOPE_BARS + 1, 1, emaAnterior) != 1) return;
 
    g_sinais.atr_m1 = atr[0];
    g_sinais.ema_m1 = emaAtual[0];
@@ -498,8 +492,7 @@ void ProcessarLoteTicks(MqlTick &ticks[],
                         int &quantidadeUltimoMsc,
                         int &ignorados,
                         double &ewmaSinal,
-                        double &ewmaVol)
-{
+                        double &ewmaVol){
    for(int i = 0; i < copiados; i++) {
       if(ticks[i].time_msc < ultimoMsc)
          continue;
@@ -586,15 +579,14 @@ void AtualizarDiaResumo() {
 }
 
 //+------------------------------------------------------------------+
-string formatarQuantidadeContratos(double quantidade)
-{
+string formatarQuantidadeContratos(double quantidade){
    string texto = DoubleToString(quantidade, 8);
    int separadorDecimal = StringFind(texto, ".");
-   if(separadorDecimal >= 0)
-   {
+   if(separadorDecimal >= 0)   {
       while(StringLen(texto) > separadorDecimal + 1 &&
             StringSubstr(texto, StringLen(texto) - 1, 1) == "0")
          texto = StringSubstr(texto, 0, StringLen(texto) - 1);
+
       if(StringSubstr(texto, StringLen(texto) - 1, 1) == ".")
          texto = StringSubstr(texto, 0, StringLen(texto) - 1);
    }
@@ -602,8 +594,7 @@ string formatarQuantidadeContratos(double quantidade)
 }
 
 //+------------------------------------------------------------------+
-void AtualizarPainelConta()
-{
+void AtualizarPainelConta(){
    uint agoraMs = GetTickCount();
    if(g_ultimaAtualizacaoPainel > 0 && agoraMs - g_ultimaAtualizacaoPainel < 1000)
       return;
@@ -623,9 +614,7 @@ void AtualizarPainelConta()
               + "\nTarifas do dia: indisponível"
               + "\nPedágios do dia: indisponível"
               + "\nSaldo líquido das transações do dia: indisponível";
-   }
-   else
-   {
+   } else {
       double tarifas = g_saldoDiario.Tarifas();
       double pedagios = g_saldoDiario.Pedagios();
       double saldoLiquido = g_saldoDiario.SaldoLiquido() - pedagios;
@@ -648,8 +637,7 @@ void AtualizarPainelConta()
 }
 
 //+------------------------------------------------------------------+
-string SerializarNiveisBook(MqlBookInfo &book[], long tipoLado)
-{
+string SerializarNiveisBook(MqlBookInfo &book[], long tipoLado){
    double precos[NIVEIS_BOOK_EVENTO];
    long volumes[NIVEIS_BOOK_EVENTO];
    ArrayInitialize(precos, 0.0);
@@ -749,8 +737,7 @@ void RegistrarEventoOrdem(string tipoEvento,
 }
 
 //+------------------------------------------------------------------+
-void GravarSaudeColeta()
-{
+void GravarSaudeColeta(){
    if(!InpGravarSessaoBanco || !g_db.SessionOpen())
       return;
    ulong agoraMs = GetTickCount64();
@@ -771,8 +758,7 @@ void GravarSaudeColeta()
 }
 
 //+------------------------------------------------------------------+
-void OnTimer()
-{
+void OnTimer(){
    AtualizarPainelConta();
    ProcessarEvento();
    GravarSaudeColeta();
@@ -781,8 +767,7 @@ void OnTimer()
 //+------------------------------------------------------------------+
 //| Cada mudança no book                                             |
 //+------------------------------------------------------------------+
-void OnBookEvent(const string &simbolo)
-{
+void OnBookEvent(const string &simbolo){
    if(simbolo == _Symbol)
       ProcessarEvento();
 }
@@ -790,8 +775,7 @@ void OnBookEvent(const string &simbolo)
 //+------------------------------------------------------------------+
 void RegistrarTransacaoOrdem(const MqlTradeTransaction &trans,
                               const MqlTradeRequest &request,
-                              const MqlTradeResult &result)
-{
+                              const MqlTradeResult &result){
    if(trans.type == TRADE_TRANSACTION_REQUEST) {
       if(request.symbol != _Symbol || (long)request.magic != InpMagic)
          return;

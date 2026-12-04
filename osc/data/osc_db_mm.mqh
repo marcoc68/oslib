@@ -6,8 +6,7 @@
 
 #include <oslib/osc/data/osc_db.mqh>
 
-struct osc_mm_sample_signals
-{
+struct osc_mm_sample_signals{
    double volatility_1s;
    double volatility_5s;
    double volatility_30s;
@@ -19,8 +18,7 @@ struct osc_mm_sample_signals
    int trend_direction;
 };
 
-struct osc_mm_session_metadata
-{
+struct osc_mm_session_metadata{
    string ea_version;
    string account_currency;
    double tarifa;
@@ -44,8 +42,7 @@ struct osc_mm_session_metadata
    long terminal_build;
 };
 
-struct osc_mm_health_data
-{
+struct osc_mm_health_data{
    long cycles_processed;
    long cycles_quoted;
    long tick_read_failures;
@@ -63,8 +60,7 @@ struct osc_mm_health_data
    long server_order_events;
 };
 
-class osc_db_mm: public osc_db
-{
+class osc_db_mm: public osc_db{
 private:
    string m_session_id;
    long m_write_count;
@@ -72,32 +68,26 @@ private:
    long m_last_write_monotonic_ms;
    int m_last_write_error;
 
-   string SqlText(string value)
-   {
+   string SqlText(string value)   {
       StringReplace(value, "'", "''");
       return "'" + value + "'";
    }
 
-   string SqlNumber(double value)
-   {
+   string SqlNumber(double value)   {
       return DoubleToString(value, 16);
    }
 
-   string SqlNullableNumber(double value, int available)
-   {
+   string SqlNullableNumber(double value, int available)   {
       return available ? SqlNumber(value) : "NULL";
    }
 
-   string SqlNullableLong(long value, int available)
-   {
+   string SqlNullableLong(long value, int available)   {
       return available ? IntegerToString(value) : "NULL";
    }
 
-   bool Execute(string sql, string operation)
-   {
+   bool Execute(string sql, string operation)   {
       ResetLastError();
-      if(!DatabaseExecute(m_db, sql))
-      {
+      if(!DatabaseExecute(m_db, sql))      {
          m_write_failures++;
          m_last_write_error = GetLastError();
          Print(operation, " falhou: ", m_last_write_error);
@@ -109,11 +99,9 @@ private:
       return true;
    }
 
-   bool EnsureColumn(string table, string column, string definition)
-   {
+   bool EnsureColumn(string table, string column, string definition)   {
       int request = DatabasePrepare(m_db, "PRAGMA table_info(" + table + ")");
-      if(request == INVALID_HANDLE)
-      {
+      if(request == INVALID_HANDLE)      {
          m_write_failures++;
          m_last_write_error = GetLastError();
          Print(__FUNCTION__, " falha ao consultar colunas de ", table, ": ", m_last_write_error);
@@ -122,10 +110,8 @@ private:
 
       int encontrada = 0;
       string nomeColuna = "";
-      while(DatabaseRead(request))
-      {
-         if(DatabaseColumnText(request, 1, nomeColuna) && nomeColuna == column)
-         {
+      while(DatabaseRead(request)) {
+         if(DatabaseColumnText(request, 1, nomeColuna) && nomeColuna == column)  {
             encontrada = 1;
             break;
          }
@@ -138,11 +124,9 @@ private:
                      "Adicionar coluna " + table + "." + column);
    }
 
-   long LastInsertId()
-   {
+   long LastInsertId() {
       int request = DatabasePrepare(m_db, "SELECT last_insert_rowid()");
-      if(request == INVALID_HANDLE)
-      {
+      if(request == INVALID_HANDLE) {
          m_write_failures++;
          m_last_write_error = GetLastError();
          Print(__FUNCTION__, " falha ao consultar o último ID: ", m_last_write_error);
@@ -150,8 +134,7 @@ private:
       }
 
       long id = 0;
-      if(!DatabaseRead(request) || !DatabaseColumnLong(request, 0, id))
-      {
+      if(!DatabaseRead(request) || !DatabaseColumnLong(request, 0, id)) {
          m_write_failures++;
          m_last_write_error = GetLastError();
          Print(__FUNCTION__, " falha ao ler o último ID: ", m_last_write_error);
@@ -160,8 +143,7 @@ private:
       return id;
    }
 
-   bool CreateTables()
-   {
+   bool CreateTables() {
       if(!Execute(
          "CREATE TABLE IF NOT EXISTS mm_sessions("
          "session_id TEXT PRIMARY KEY,"
@@ -179,8 +161,7 @@ private:
          "tick_value REAL, tick_value_profit REAL, tick_value_loss REAL,"
          "contract_size REAL, symbol_digits INTEGER, volume_min REAL, volume_step REAL,"
          "volume_max REAL, ema_period INTEGER, atr_period INTEGER, trend_slope_bars INTEGER,"
-         "trend_timeframe TEXT, terminal_build INTEGER)", "Criar mm_sessions"))
-      {
+         "trend_timeframe TEXT, terminal_build INTEGER)", "Criar mm_sessions"))  {
          return false;
       }
 
@@ -194,8 +175,7 @@ private:
          "position REAL, volatility REAL, quote_delta REAL, quote_bid REAL, quote_ask REAL,"
          "volatility_1s REAL, volatility_5s REAL, volatility_30s REAL,"
          "volatility_observations INTEGER, atr_m1 REAL, ema_m1 REAL, ema_slope_m1 REAL,"
-         "trend_direction INTEGER)", "Criar mm_samples"))
-      {
+         "trend_direction INTEGER)", "Criar mm_samples")) {
          return false;
       }
 
@@ -207,8 +187,7 @@ private:
          "deal_type INTEGER, entry_type INTEGER, reason INTEGER, volume REAL,"
          "price REAL, profit REAL, commission REAL, swap REAL, fee REAL,"
          "pedagio REAL, tarifa_manual REAL, is_ea INTEGER,"
-         "signal_sample_id INTEGER, signal_age_ms INTEGER)", "Criar mm_deals"))
-      {
+         "signal_sample_id INTEGER, signal_age_ms INTEGER)", "Criar mm_deals"))  {
          return false;
       }
 
@@ -221,8 +200,7 @@ private:
          "requested_price REAL, previous_price REAL, execution_price REAL, requested_volume REAL,"
          "remaining_volume REAL, execution_volume REAL,"
          "retcode INTEGER, retcode_description TEXT, signal_sample_id INTEGER, signal_age_ms INTEGER,"
-         "bid_levels TEXT, ask_levels TEXT)", "Criar mm_order_events"))
-      {
+         "bid_levels TEXT, ask_levels TEXT)", "Criar mm_order_events")) {
          return false;
       }
 
@@ -238,8 +216,7 @@ private:
          "last_sample_server_time INTEGER, last_sample_monotonic_ms INTEGER,"
          "last_book_monotonic_ms INTEGER, last_trade_tick_msc INTEGER,"
          "db_write_count INTEGER, db_write_failures INTEGER, last_db_write_monotonic_ms INTEGER,"
-         "last_db_error INTEGER)", "Criar mm_health"))
-      {
+         "last_db_error INTEGER)", "Criar mm_health"))  {
          return false;
       }
 
@@ -279,28 +256,22 @@ private:
          || !EnsureColumn("mm_deals", "tarifa_manual", "REAL"))
          return false;
 
-      if(!Execute(
-         "CREATE INDEX IF NOT EXISTS mm_samples_session_time "
-         "ON mm_samples(session_id, server_time)", "Criar índice mm_samples"))
-      {
+      if(!Execute("CREATE INDEX IF NOT EXISTS mm_samples_session_time "
+         "ON mm_samples(session_id, server_time)", "Criar índice mm_samples")) {
          return false;
       }
 
-      if(!Execute(
-         "CREATE INDEX IF NOT EXISTS mm_deals_session_time "
-         "ON mm_deals(session_id, deal_time_msc)", "Criar índice mm_deals"))
-      {
+      if(!Execute("CREATE INDEX IF NOT EXISTS mm_deals_session_time "
+         "ON mm_deals(session_id, deal_time_msc)", "Criar índice mm_deals"))  {
          return false;
       }
 
-      return Execute(
-         "CREATE INDEX IF NOT EXISTS mm_order_events_session_time "
+      return Execute("CREATE INDEX IF NOT EXISTS mm_order_events_session_time "
          "ON mm_order_events(session_id, server_time)", "Criar índice mm_order_events");
    }
 
 public:
-   bool SessionOpen()
-   {
+   bool SessionOpen() {
       return m_session_id != "";
    }
 
@@ -329,8 +300,7 @@ public:
                     string start_time,
                     string end_time,
                     double daily_loss_limit,
-                    const osc_mm_session_metadata &metadata)
-   {
+                    const osc_mm_session_metadata &metadata) {
       if(!create_or_open(dbname))
          return false;
       m_write_count = 0;
@@ -339,8 +309,7 @@ public:
       m_last_write_error = 0;
       ResetLastError();
       Execute("PRAGMA busy_timeout=1000", "Configurar busy_timeout");
-      if(!CreateTables())
-      {
+      if(!CreateTables()) {
          close();
          return false;
       }
@@ -389,8 +358,7 @@ public:
       sql += IntegerToString(metadata.atr_period) + "," + IntegerToString(metadata.trend_slope_bars) + ",";
       sql += SqlText(metadata.trend_timeframe) + "," + IntegerToString(metadata.terminal_build) + ")";
 
-      if(!Execute(sql, "Registrar sessão"))
-      {
+      if(!Execute(sql, "Registrar sessão"))  {
          m_session_id = "";
          close();
          return false;
@@ -418,8 +386,7 @@ public:
                      double quote_delta,
                      double quote_bid,
                      double quote_ask,
-                     const osc_mm_sample_signals &signals)
-   {
+                     const osc_mm_sample_signals &signals) {
       string sql = "INSERT INTO mm_samples(session_id, server_time, receive_monotonic_ms,"
                    "bid, ask, spread, bid_depth, ask_depth, imbalance, flow_signal_ewma,"
                    "flow_volume_ewma, flow_normalized, mid, microprice, fair_price,"
@@ -470,8 +437,7 @@ public:
                   double tarifa_manual,
                   int is_ea,
                   long signal_sample_id,
-                  long signal_age_ms)
-   {
+                  long signal_age_ms) {
       string sql = "INSERT INTO mm_deals(session_id, receive_monotonic_ms, deal_time_msc,"
                    "deal_ticket, order_ticket, position_id, symbol, magic, deal_type,"
                    "entry_type, reason, volume, price, profit, commission, swap, fee,"
@@ -521,8 +487,7 @@ public:
                          long signal_sample_id,
                          long signal_age_ms,
                          string bid_levels,
-                         string ask_levels)
-   {
+                         string ask_levels) {
       string sql = "INSERT INTO mm_order_events(session_id, server_time, local_time, monotonic_ms,"
                    "event_type, reason, order_ticket, deal_ticket, request_id, symbol, magic,"
                    "order_type, order_state, requested_price, previous_price, execution_price,"
@@ -558,8 +523,7 @@ public:
                      datetime last_sample_server_time,
                      long last_sample_monotonic_ms,
                      long last_book_monotonic_ms,
-                     long last_trade_tick_msc)
-   {
+                     long last_trade_tick_msc) {
       string sql = "INSERT INTO mm_health(session_id, server_time, local_time, monotonic_ms,"
                    "cycles_processed, cycles_quoted, tick_read_failures, risk_time_blocked,"
                    "risk_daily_stop, risk_summary_unavailable, invalid_book, excessive_spread,"
@@ -589,8 +553,7 @@ public:
       return Execute(sql, "Gravar saúde da coleta");
    }
 
-   void CloseSession(int stop_reason)
-   {
+   void CloseSession(int stop_reason) {
       if(m_session_id == "")
          return;
 
