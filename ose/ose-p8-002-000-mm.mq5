@@ -137,8 +137,7 @@ string g_niveisAskBook = "";
 #define MAX_TICKS 65536
 #define NIVEIS_BOOK_EVENTO 3
 
-struct DadosCotacao
-{
+struct DadosCotacao{
    double melhorBid;
    double melhorAsk;
    double qb;
@@ -158,15 +157,13 @@ struct DadosCotacao
 osc_saldo_diario g_saldoDiario;
 
 //+------------------------------------------------------------------+
-int MinutosHM(string s)
-{
+int MinutosHM(string s){
    return (int)StringToInteger(StringSubstr(s, 0, 2)) * 60
         + (int)StringToInteger(StringSubstr(s, 3, 2));
 }
 
 //+------------------------------------------------------------------+
-string prefixoArquivoBanco()
-{
+string prefixoArquivoBanco(){
    string prefixo = InpPrefixoAtivo;
    StringTrimLeft(prefixo);
    StringTrimRight(prefixo);
@@ -174,14 +171,12 @@ string prefixoArquivoBanco()
       return prefixo;
 
    int tamanho = StringLen(_Symbol);
-   if(tamanho > 3)
-      tamanho = 3;
+   if(tamanho > 3) tamanho = 3;
    return StringSubstr(_Symbol, 0, tamanho);
 }
 
 //+------------------------------------------------------------------+
-bool prefixoBancoValido(string prefixo)
-{
+bool prefixoBancoValido(string prefixo){
    for(int i = 0; i < StringLen(prefixo); i++) {
       int caractere = (int)StringGetCharacter(prefixo, i);
       if((caractere >= 48 && caractere <= 57)
@@ -195,8 +190,7 @@ bool prefixoBancoValido(string prefixo)
 }
 
 //+------------------------------------------------------------------+
-int ValidarParametrosInicializacao()
-{
+int ValidarParametrosInicializacao(){
    ENUM_ACCOUNT_MARGIN_MODE modoMargem = (ENUM_ACCOUNT_MARGIN_MODE)AccountInfoInteger(ACCOUNT_MARGIN_MODE);
    if(modoMargem != ACCOUNT_MARGIN_MODE_RETAIL_NETTING
       && modoMargem != ACCOUNT_MARGIN_MODE_EXCHANGE) {
@@ -316,7 +310,7 @@ bool InicializarMemoriaVolatilidade(){
 }
 
 //+------------------------------------------------------------------+
-void AtualizarVolatilidadeRealizada(double mid, ulong agoraMs){
+void atualizarVolatilidadeRealizada(double mid, ulong agoraMs){
    while(g_inicioVolat1s < g_totalRetornosVolat
          && agoraMs - g_tempoRetornoVolat[(int)(g_inicioVolat1s % g_capacidadeRetornosVolat)] > 1000) {
       g_somaVolat1s -= g_valorRetornoVolat[(int)(g_inicioVolat1s % g_capacidadeRetornosVolat)];
@@ -1453,7 +1447,7 @@ void Recalcular(bool reavaliacaoImediata = false){
    g_ultimoBookMonotonicMs = agoraMs;
    g_niveisBidBook = SerializarNiveisBook(book, BOOK_TYPE_BUY);
    g_niveisAskBook = SerializarNiveisBook(book, BOOK_TYPE_SELL);
-   AtualizarVolatilidadeRealizada((cotacao.melhorBid + cotacao.melhorAsk) / 2.0, agoraMs);
+   atualizarVolatilidadeRealizada((cotacao.melhorBid + cotacao.melhorAsk) / 2.0, agoraMs);
    AtualizarIndicadoresTendencia(agoraMs);
 
    if(cotacao.melhorAsk - cotacao.melhorBid > InpSpreadMaxTicks * g_tick){
