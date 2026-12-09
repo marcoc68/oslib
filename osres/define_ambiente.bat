@@ -3,7 +3,7 @@ set REPOGIT_OSLIB=D:\repogit\oslib
 
 rem defina a variavel com a instalacao do terminal de desenvolvimento do mt5
 @REM set TERMINAL=D:\programs\mt5\desen\MQL5
-set TERMINAL=D:\programs\mt5\modal\MQL5
+set TERMINAL=D:\programs\mt5\desen\MQL5
 
 rem compilacao: execute este comando na pasta "include" do terminal onde ocorrerah a compilacao
 mklink /D %TERMINAL%\Include\oslib %REPOGIT_OSLIB%
@@ -20,3 +20,7 @@ mklink /D %TERMINAL%\Scripts\oslib-tst %REPOGIT_OSLIB%\tst
 
 rem scripts: execute este comando na pasta "Services" do terminal onde ocorrerah a compilacao
 mklink /D %TERMINAL%\Services\oslib-svc %REPOGIT_OSLIB%\svc
+
+rem templates: execute este comando na pasta "Templates" do terminal onde ocorrerah a compilacao
+mklink /D %TERMINAL%\Profiles\Templates\oslib-ost %REPOGIT_OSLIB%\ost
+
