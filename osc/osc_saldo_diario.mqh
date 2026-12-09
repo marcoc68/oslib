@@ -192,8 +192,7 @@ public:
       return true;
    }
 
-   void AtualizarDia()
-   {
+   void AtualizarDia(){
       datetime inicioDiaAtual = InicioDoDia(TimeCurrent());
       if(inicioDiaAtual == m_inicioDia)
          return;
@@ -208,15 +207,13 @@ public:
       m_saldoLiquido = 0;
       m_resultadoEa = 0;
       m_inicioDia = inicioDiaAtual;
-      if(m_estado == OSC_SALDO_DIARIO_INCOMPLETO)
-      {
+      if(m_estado == OSC_SALDO_DIARIO_INCOMPLETO){
          m_estado = OSC_SALDO_DIARIO_DISPONIVEL;
          m_aviso = "";
       }
    }
 
-   bool AtualizarDealSelecionado(ulong ticket)
-   {
+   bool AtualizarDealSelecionado(ulong ticket){
       RemoverDeal(ticket);
       if(m_estado == OSC_SALDO_DIARIO_INDISPONIVEL)
          return false;
@@ -233,8 +230,7 @@ public:
       return AcrescentarDeal(deal);
    }
 
-   void RemoverDeal(ulong ticket)
-   {
+   void RemoverDeal(ulong ticket){
       int indice = IndiceDeal(ticket);
       if(indice < 0)
          return;
@@ -243,8 +239,7 @@ public:
       int quantidade = ArraySize(m_deals);
       int ultimo = quantidade - 1;
       ulong ticketRemovido = m_deals[indice].ticket;
-      if(indice != ultimo)
-      {
+      if(indice != ultimo){
          m_deals[indice] = m_deals[ultimo];
          if(!m_indicePorTicket.TrySetValue(m_deals[indice].ticket, indice))
             Invalidar("não foi possível atualizar o índice do cache de deals");
@@ -254,8 +249,7 @@ public:
          Invalidar("não foi possível ajustar o cache de deals");
    }
 
-   void RegistrarFalhaConsulta(ulong ticket, int erro)
-   {
+   void RegistrarFalhaConsulta(ulong ticket, int erro){
       m_estado = OSC_SALDO_DIARIO_INCOMPLETO;
       m_aviso = "Resumo incompleto: falha ao consultar o deal "
                 + IntegerToString((long)ticket)
@@ -263,28 +257,23 @@ public:
       Print(m_aviso);
    }
 
-   int Estado()
-   {
+   int Estado(){
       return (int)m_estado;
    }
 
-   bool resumoIndisponivel()
-   {
+   bool resumoIndisponivel(){
       return m_estado == OSC_SALDO_DIARIO_INDISPONIVEL;
    }
 
-   bool resumoIncompleto()
-   {
+   bool resumoIncompleto(){
       return m_estado == OSC_SALDO_DIARIO_INCOMPLETO;
    }
 
-   int QuantidadeDeals()
-   {
+   int QuantidadeDeals(){
       return m_quantidadeDeals;
    }
 
-   double quantidadeContratos()
-   {
+   double quantidadeContratos(){
       return m_quantidadeContratos;
    }
 

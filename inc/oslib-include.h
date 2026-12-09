@@ -387,3 +387,50 @@ int  CopyTicksRange(
    ulong            to_msc=0               // data em que são solicitados os ticks
 );
 
+// Retorna o número de milissegundos decorridos desde o inicialização do sistema.
+// O contador é limitado pelas restrições do timer do sistema. O tempo é armazenado como um inteiro sem sinal, assim ele é sobre-preenchido a cada 49.7 dias se um computador trabalhar ininterruptamente.
+uint GetTickCount();
+
+// Retorna o número de milissegundos que passaram desde o início do sistema.
+// O contador é limitado pela resolução do temporizador do sistema, que geralmente retorna um resultado com uma precisão de 10 a 16 milissegundos. Ao contrário da função GetTickCount, que é do tipo uint e, consequentemente, é abarrotada a cada 49,7 dias durante operação contínua do computador, GetTickCount64() pode ser usada com período de operação indefinido do computador e sem receio de abarrotamento.
+ulong  GetTickCount64();
+
+
+// A função inicializa um array numérico com um valor predefinido.
+//For initialization of an array of char type
+int  ArrayInitialize(
+   char    array[],     // array inicializado
+   char    value        // valor que será definido
+);
+
+int  ArrayInitialize(
+   double    array[],     // array inicializado
+   double    value        // valor que será definido
+);
+
+int  ArrayInitialize(
+   long    array[],     // array inicializado
+   long    value        // valor que será definido
+);
+
+
+//A função retorna o número de elementos de um array selecionado.
+int  ArraySize(
+   const void array[]    // array verificado
+);
+
+
+// Arredonda um número de ponto flutuante para uma precisão especificada.
+double  NormalizeDouble(
+   double  value,      // número a normalizar
+   int     digits      // número de dígitos depois do ponto decimal
+);
+
+// A função retorna o valor absoluto (módulo) de um valor numérico especificado.
+double  MathAbs(
+   double  value      // valor numérico
+);
+
+int _Digits;
+double _Point;
+string _Symbol;

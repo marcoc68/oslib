@@ -29,7 +29,7 @@
 ### Convenções de código
 - Procure manter o código fonte modularizado. Use funções e classes para melhorar a legibilidade e manutenção do código.
   - Evite duplicação de código a todo custo
-  - Use funções para deixar clara a intenção, mesmo que não haja duplicidade de código
+  - Use funções para deixar clara a intenção, mesmo que não haja duplicidade de código;
   - Evite nomes genéricos para funções. Use nomes explicativos. Ex: evite processarDados(); melhor calcularMelhoresBidAsk();
 - Mantenha o código organizado e legível.
 - Prefira nomes descritivos; métodos e funções começam com letra minúscula.
