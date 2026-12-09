@@ -83,10 +83,6 @@ input group "=== BANCO DE DADOS ==="
 input bool InpGravarSessaoBanco = false; // Grava a sessão e os eventos no SQLite
 input string InpPrefixoAtivo = ""; // Vazio usa os três primeiros caracteres do símbolo
 
-//--- Saída
-input group "Saída"
-input int    InpTakeProfitTicks = 0;      // Limite do take profit em ticks de trabalho; 0 desativa
-
 //--- Horário e risco
 input group "Horário e risco"
 input string InpInicio         = "00:00";  // Começa a cotar (horário do servidor)
@@ -203,11 +199,6 @@ int ValidarParametrosInicializacao(){
       return INIT_PARAMETERS_INCORRECT;
    }
 
-   if(InpTakeProfitTicks < 0) {
-      Print("Take profit em ticks de trabalho não pode ser negativo");
-      return INIT_PARAMETERS_INCORRECT;
-   }
-
    if(InpTarifa < 0) {
       Print("TARIFA não pode ser negativa");
       return INIT_PARAMETERS_INCORRECT;
@@ -292,7 +283,6 @@ bool AbrirSessaoColeta() {
                            InpReajusteTicks,
                            InpIntervaloMs,
                            InpSpreadMaxTicks,
-                           InpTakeProfitTicks,
                            InpInicio,
                            InpFim,
                            InpPerdaDiaria,
@@ -1314,25 +1304,6 @@ void CalcularPrecosOrdens(DadosCotacao &cotacao){
 }
 
 //+------------------------------------------------------------------+
-//--- limita o preço da ordem de saída ao take profit configurado
-void AplicarLimiteTakeProfit(DadosCotacao &cotacao){
-   if(InpTakeProfitTicks > 0 && PositionSelect(_Symbol)) {
-      double precoEntrada = PositionGetDouble(POSITION_PRICE_OPEN);
-      if(cotacao.posicao > 0) {
-         double precoMaximoSaida = ParaBaixo(precoEntrada + InpTakeProfitTicks * g_tick);
-         cotacao.precoAsk = MathMin(cotacao.precoAsk, precoMaximoSaida);
-         if(cotacao.precoAsk <= cotacao.precoBid)
-            cotacao.precoBid = 0;
-      } else if(cotacao.posicao < 0) {
-         double precoMinimoSaida = ParaCima(precoEntrada - InpTakeProfitTicks * g_tick);
-         cotacao.precoBid = MathMax(cotacao.precoBid, precoMinimoSaida);
-         if(cotacao.precoAsk <= cotacao.precoBid)
-            cotacao.precoAsk = 0;
-      }
-   }
-}
-
-//+------------------------------------------------------------------+
 void afastarSaidaDoPrecoEntrada(DadosCotacao &cotacao){
    if(cotacao.posicao == 0 || !PositionSelect(_Symbol)){
       return;
@@ -1464,7 +1435,6 @@ void Recalcular(bool reavaliacaoImediata = false){
 
    CalcularSinais(cotacao);
    CalcularPrecosOrdens(cotacao);
-   AplicarLimiteTakeProfit(cotacao);
    afastarSaidaDoPrecoEntrada(cotacao);
    if(RegistrarAmostra(cotacao) > 0)
       g_saude.samples_written++;

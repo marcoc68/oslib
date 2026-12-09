@@ -40,5 +40,11 @@ public:
 
        return true;
     }
+
+    string sqlText(string value){ StringReplace(value, "'", "''"); return "'" + value + "'"; }
+    string sqlNumber(double value){  return DoubleToString(value, 16); }
+    string sqlNullableNumber(double value, int available){ return available ? sqlNumber(value) : "NULL"; }
+    string sqlNullableLong(long value, int available){ return available ? IntegerToString(value) : "NULL"; }
+
 };
 

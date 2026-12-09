@@ -68,23 +68,6 @@ private:
    long m_last_write_monotonic_ms;
    int m_last_write_error;
 
-   string SqlText(string value)   {
-      StringReplace(value, "'", "''");
-      return "'" + value + "'";
-   }
-
-   string SqlNumber(double value)   {
-      return DoubleToString(value, 16);
-   }
-
-   string SqlNullableNumber(double value, int available)   {
-      return available ? SqlNumber(value) : "NULL";
-   }
-
-   string SqlNullableLong(long value, int available)   {
-      return available ? IntegerToString(value) : "NULL";
-   }
-
    bool Execute(string sql, string operation)   {
       ResetLastError();
       if(!DatabaseExecute(m_db, sql))      {
@@ -154,7 +137,7 @@ private:
          "book_depth INTEGER, lambda REAL, alpha REAL, beta REAL, flow_decay REAL,"
          "inventory_k REAL, round_trip_cost REAL, margin REAL, volatility_factor REAL,"
          "volatility_decay REAL, requote_ticks INTEGER, interval_ms INTEGER,"
-         "max_spread_ticks INTEGER, take_profit_ticks INTEGER, start_time TEXT,"
+         "max_spread_ticks INTEGER, start_time TEXT,"
          "end_time TEXT, daily_loss_limit REAL, ea_version TEXT, account_currency TEXT,"
          "tarifa REAL, queue_penalty REAL, queue_penalty_unit INTEGER,"
          "symbol_tick_size REAL, work_tick_size REAL, tick_multiplier REAL,"
@@ -296,7 +279,6 @@ public:
                     int requote_ticks,
                     int interval_ms,
                     int max_spread_ticks,
-                    int take_profit_ticks,
                     string start_time,
                     string end_time,
                     double daily_loss_limit,
@@ -323,40 +305,40 @@ public:
                    "account_login, account_server, account_mode, symbol, magic, lot,"
                    "max_position, book_depth, lambda, alpha, beta, flow_decay, inventory_k,"
                    "round_trip_cost, margin, volatility_factor, volatility_decay,"
-                   "requote_ticks, interval_ms, max_spread_ticks, take_profit_ticks,"
+                   "requote_ticks, interval_ms, max_spread_ticks,"
                    "start_time, end_time, daily_loss_limit, ea_version, account_currency, tarifa,"
                    "queue_penalty, queue_penalty_unit, symbol_tick_size, work_tick_size, tick_multiplier,"
                    "tick_value, tick_value_profit, tick_value_loss, contract_size, symbol_digits,"
                    "volume_min, volume_step, volume_max, ema_period, atr_period, trend_slope_bars,"
                    "trend_timeframe, terminal_build) VALUES(";
-      sql += SqlText(m_session_id) + ",";
+      sql += sqlText(m_session_id) + ",";
       sql += IntegerToString((long)TimeCurrent()) + ",";
       sql += IntegerToString((long)TimeLocal()) + ",";
       sql += IntegerToString((long)GetTickCount64()) + ",";
       sql += IntegerToString(account_login) + ",";
-      sql += SqlText(server) + "," + SqlText(account_mode) + ",";
-      sql += SqlText(symbol) + "," + IntegerToString(magic) + ",";
-      sql += SqlNumber(lot) + "," + SqlNumber(max_position) + ",";
-      sql += IntegerToString(book_depth) + "," + SqlNumber(lambda) + ",";
-      sql += SqlNumber(alpha) + "," + SqlNumber(beta) + ",";
-      sql += SqlNumber(flow_decay) + "," + SqlNumber(inventory_k) + ",";
-      sql += SqlNumber(round_trip_cost) + "," + SqlNumber(margin) + ",";
-      sql += SqlNumber(volatility_factor) + "," + SqlNumber(volatility_decay) + ",";
+      sql += sqlText(server) + "," + sqlText(account_mode) + ",";
+      sql += sqlText(symbol) + "," + IntegerToString(magic) + ",";
+      sql += sqlNumber(lot) + "," + sqlNumber(max_position) + ",";
+      sql += IntegerToString(book_depth) + "," + sqlNumber(lambda) + ",";
+      sql += sqlNumber(alpha) + "," + sqlNumber(beta) + ",";
+      sql += sqlNumber(flow_decay) + "," + sqlNumber(inventory_k) + ",";
+      sql += sqlNumber(round_trip_cost) + "," + sqlNumber(margin) + ",";
+      sql += sqlNumber(volatility_factor) + "," + sqlNumber(volatility_decay) + ",";
       sql += IntegerToString(requote_ticks) + "," + IntegerToString(interval_ms) + ",";
-      sql += IntegerToString(max_spread_ticks) + "," + IntegerToString(take_profit_ticks) + ",";
-      sql += SqlText(start_time) + "," + SqlText(end_time) + ",";
-      sql += SqlNumber(daily_loss_limit) + ",";
-      sql += SqlText(metadata.ea_version) + "," + SqlText(metadata.account_currency) + ",";
-      sql += SqlNumber(metadata.tarifa) + "," + SqlNumber(metadata.queue_penalty) + ",";
+      sql += IntegerToString(max_spread_ticks) + ",";
+      sql += sqlText(start_time) + "," + sqlText(end_time) + ",";
+      sql += sqlNumber(daily_loss_limit) + ",";
+      sql += sqlText(metadata.ea_version) + "," + sqlText(metadata.account_currency) + ",";
+      sql += sqlNumber(metadata.tarifa) + "," + sqlNumber(metadata.queue_penalty) + ",";
       sql += IntegerToString(metadata.queue_penalty_unit) + ",";
-      sql += SqlNumber(metadata.symbol_tick_size) + "," + SqlNumber(metadata.work_tick_size) + ",";
-      sql += SqlNumber(metadata.tick_multiplier) + "," + SqlNumber(metadata.tick_value) + ",";
-      sql += SqlNumber(metadata.tick_value_profit) + "," + SqlNumber(metadata.tick_value_loss) + ",";
-      sql += SqlNumber(metadata.contract_size) + "," + IntegerToString(metadata.symbol_digits) + ",";
-      sql += SqlNumber(metadata.volume_min) + "," + SqlNumber(metadata.volume_step) + ",";
-      sql += SqlNumber(metadata.volume_max) + "," + IntegerToString(metadata.ema_period) + ",";
+      sql += sqlNumber(metadata.symbol_tick_size) + "," + sqlNumber(metadata.work_tick_size) + ",";
+      sql += sqlNumber(metadata.tick_multiplier) + "," + sqlNumber(metadata.tick_value) + ",";
+      sql += sqlNumber(metadata.tick_value_profit) + "," + sqlNumber(metadata.tick_value_loss) + ",";
+      sql += sqlNumber(metadata.contract_size) + "," + IntegerToString(metadata.symbol_digits) + ",";
+      sql += sqlNumber(metadata.volume_min) + "," + sqlNumber(metadata.volume_step) + ",";
+      sql += sqlNumber(metadata.volume_max) + "," + IntegerToString(metadata.ema_period) + ",";
       sql += IntegerToString(metadata.atr_period) + "," + IntegerToString(metadata.trend_slope_bars) + ",";
-      sql += SqlText(metadata.trend_timeframe) + "," + IntegerToString(metadata.terminal_build) + ")";
+      sql += sqlText(metadata.trend_timeframe) + "," + IntegerToString(metadata.terminal_build) + ")";
 
       if(!Execute(sql, "Registrar sessão"))  {
          m_session_id = "";
@@ -393,24 +375,24 @@ public:
                    "reserve_price, position, volatility, quote_delta, quote_bid, quote_ask,"
                    "volatility_1s, volatility_5s, volatility_30s, volatility_observations,"
                    "atr_m1, ema_m1, ema_slope_m1, trend_direction) VALUES(";
-      sql += SqlText(m_session_id) + ",";
+      sql += sqlText(m_session_id) + ",";
       sql += IntegerToString((long)server_time) + ",";
       sql += IntegerToString((long)receive_monotonic_ms) + ",";
-      sql += SqlNumber(bid) + "," + SqlNumber(ask) + ",";
-      sql += SqlNumber(ask - bid) + "," + SqlNumber(bid_depth) + ",";
-      sql += SqlNumber(ask_depth) + "," + SqlNumber(imbalance) + ",";
-      sql += SqlNumber(flow_signal_ewma) + "," + SqlNumber(flow_volume_ewma) + ",";
-      sql += SqlNumber(flow_normalized) + "," + SqlNumber(mid) + ",";
-      sql += SqlNumber(microprice) + "," + SqlNumber(fair_price) + ",";
-      sql += SqlNumber(reserve_price) + "," + SqlNumber(position) + ",";
-      sql += SqlNumber(volatility) + "," + SqlNumber(quote_delta) + ",";
-      sql += SqlNumber(quote_bid) + "," + SqlNumber(quote_ask) + ",";
-      sql += SqlNumber(signals.volatility_1s) + "," + SqlNumber(signals.volatility_5s) + ",";
-      sql += SqlNumber(signals.volatility_30s) + "," + IntegerToString(signals.volatility_observations) + ",";
-      sql += SqlNullableNumber(signals.atr_m1, signals.indicators_available) + ",";
-      sql += SqlNullableNumber(signals.ema_m1, signals.indicators_available) + ",";
-      sql += SqlNullableNumber(signals.ema_slope_m1, signals.indicators_available) + ",";
-      sql += SqlNullableLong(signals.trend_direction, signals.indicators_available) + ")";
+      sql += sqlNumber(bid) + "," + sqlNumber(ask) + ",";
+      sql += sqlNumber(ask - bid) + "," + sqlNumber(bid_depth) + ",";
+      sql += sqlNumber(ask_depth) + "," + sqlNumber(imbalance) + ",";
+      sql += sqlNumber(flow_signal_ewma) + "," + sqlNumber(flow_volume_ewma) + ",";
+      sql += sqlNumber(flow_normalized) + "," + sqlNumber(mid) + ",";
+      sql += sqlNumber(microprice) + "," + sqlNumber(fair_price) + ",";
+      sql += sqlNumber(reserve_price) + "," + sqlNumber(position) + ",";
+      sql += sqlNumber(volatility) + "," + sqlNumber(quote_delta) + ",";
+      sql += sqlNumber(quote_bid) + "," + sqlNumber(quote_ask) + ",";
+      sql += sqlNumber(signals.volatility_1s) + "," + sqlNumber(signals.volatility_5s) + ",";
+      sql += sqlNumber(signals.volatility_30s) + "," + IntegerToString(signals.volatility_observations) + ",";
+      sql += sqlNullableNumber(signals.atr_m1, signals.indicators_available) + ",";
+      sql += sqlNullableNumber(signals.ema_m1, signals.indicators_available) + ",";
+      sql += sqlNullableNumber(signals.ema_slope_m1, signals.indicators_available) + ",";
+      sql += sqlNullableLong(signals.trend_direction, signals.indicators_available) + ")";
 
       if(!Execute(sql, "Gravar amostra"))
          return 0;
@@ -443,21 +425,21 @@ public:
                    "entry_type, reason, volume, price, profit, commission, swap, fee,"
                    "pedagio, tarifa_manual, is_ea,"
                    "signal_sample_id, signal_age_ms) VALUES(";
-      sql += SqlText(m_session_id) + ",";
+      sql += sqlText(m_session_id) + ",";
       sql += IntegerToString((long)receive_monotonic_ms) + ",";
       sql += IntegerToString(deal_time_msc) + ",";
       sql += IntegerToString((long)deal_ticket) + ",";
       sql += IntegerToString((long)order_ticket) + ",";
       sql += IntegerToString((long)position_id) + ",";
-      sql += SqlText(symbol) + "," + IntegerToString(magic) + ",";
+      sql += sqlText(symbol) + "," + IntegerToString(magic) + ",";
       sql += IntegerToString(deal_type) + "," + IntegerToString(entry_type) + ",";
-      sql += IntegerToString(reason) + "," + SqlNumber(volume) + ",";
-      sql += SqlNumber(price) + "," + SqlNumber(profit) + ",";
-      sql += SqlNumber(commission) + "," + SqlNumber(swap) + ",";
-      sql += SqlNumber(fee) + "," + SqlNumber(pedagio) + ",";
-      sql += SqlNumber(tarifa_manual) + "," + IntegerToString(is_ea) + ",";
-      sql += SqlNullableLong(signal_sample_id, signal_sample_id > 0) + ",";
-      sql += SqlNullableLong(signal_age_ms, signal_sample_id > 0) + ")";
+      sql += IntegerToString(reason) + "," + sqlNumber(volume) + ",";
+      sql += sqlNumber(price) + "," + sqlNumber(profit) + ",";
+      sql += sqlNumber(commission) + "," + sqlNumber(swap) + ",";
+      sql += sqlNumber(fee) + "," + sqlNumber(pedagio) + ",";
+      sql += sqlNumber(tarifa_manual) + "," + IntegerToString(is_ea) + ",";
+      sql += sqlNullableLong(signal_sample_id, signal_sample_id > 0) + ",";
+      sql += sqlNullableLong(signal_age_ms, signal_sample_id > 0) + ")";
 
       if(!Execute(sql, "Gravar deal " + IntegerToString((long)deal_ticket)))
          return false;
@@ -494,24 +476,24 @@ public:
                    "requested_volume, remaining_volume, execution_volume, retcode, retcode_description,"
                    "signal_sample_id, signal_age_ms,"
                    "bid_levels, ask_levels) VALUES(";
-      sql += SqlText(m_session_id) + "," + IntegerToString((long)server_time) + ",";
+      sql += sqlText(m_session_id) + "," + IntegerToString((long)server_time) + ",";
       sql += IntegerToString((long)local_time) + "," + IntegerToString((long)monotonic_ms) + ",";
-      sql += SqlText(event_type) + "," + SqlText(reason) + ",";
-      sql += SqlNullableLong((long)order_ticket, order_ticket > 0) + ",";
-      sql += SqlNullableLong((long)deal_ticket, deal_ticket > 0) + ",";
-      sql += SqlNullableLong(request_id, request_id >= 0) + ",";
-      sql += SqlText(symbol) + "," + IntegerToString(magic) + ",";
+      sql += sqlText(event_type) + "," + sqlText(reason) + ",";
+      sql += sqlNullableLong((long)order_ticket, order_ticket > 0) + ",";
+      sql += sqlNullableLong((long)deal_ticket, deal_ticket > 0) + ",";
+      sql += sqlNullableLong(request_id, request_id >= 0) + ",";
+      sql += sqlText(symbol) + "," + IntegerToString(magic) + ",";
       sql += IntegerToString(order_type) + "," + IntegerToString(order_state) + ",";
-      sql += SqlNullableNumber(requested_price, requested_price > 0) + ",";
-      sql += SqlNullableNumber(previous_price, previous_price > 0) + ",";
-      sql += SqlNullableNumber(execution_price, execution_price > 0) + ",";
-      sql += SqlNullableNumber(requested_volume, requested_volume > 0) + ",";
-      sql += SqlNullableNumber(remaining_volume, remaining_volume >= 0) + ",";
-      sql += SqlNullableNumber(execution_volume, execution_volume > 0) + ",";
-      sql += IntegerToString(retcode) + "," + SqlText(retcode_description) + ",";
-      sql += SqlNullableLong(signal_sample_id, signal_sample_id > 0) + ",";
-      sql += SqlNullableLong(signal_age_ms, signal_sample_id > 0) + ",";
-      sql += SqlText(bid_levels) + "," + SqlText(ask_levels) + ")";
+      sql += sqlNullableNumber(requested_price, requested_price > 0) + ",";
+      sql += sqlNullableNumber(previous_price, previous_price > 0) + ",";
+      sql += sqlNullableNumber(execution_price, execution_price > 0) + ",";
+      sql += sqlNullableNumber(requested_volume, requested_volume > 0) + ",";
+      sql += sqlNullableNumber(remaining_volume, remaining_volume >= 0) + ",";
+      sql += sqlNullableNumber(execution_volume, execution_volume > 0) + ",";
+      sql += IntegerToString(retcode) + "," + sqlText(retcode_description) + ",";
+      sql += sqlNullableLong(signal_sample_id, signal_sample_id > 0) + ",";
+      sql += sqlNullableLong(signal_age_ms, signal_sample_id > 0) + ",";
+      sql += sqlText(bid_levels) + "," + sqlText(ask_levels) + ")";
 
       return Execute(sql, "Gravar evento de ordem " + event_type);
    }
@@ -532,7 +514,7 @@ public:
                    "last_sample_server_time, last_sample_monotonic_ms, last_book_monotonic_ms,"
                    "last_trade_tick_msc, db_write_count, db_write_failures,"
                    "last_db_write_monotonic_ms, last_db_error) VALUES(";
-      sql += SqlText(m_session_id) + "," + IntegerToString((long)server_time) + ",";
+      sql += sqlText(m_session_id) + "," + IntegerToString((long)server_time) + ",";
       sql += IntegerToString((long)local_time) + "," + IntegerToString((long)monotonic_ms) + ",";
       sql += IntegerToString(health.cycles_processed) + "," + IntegerToString(health.cycles_quoted) + ",";
       sql += IntegerToString(health.tick_read_failures) + "," + IntegerToString(health.risk_time_blocked) + ",";
@@ -542,12 +524,12 @@ public:
       sql += IntegerToString(health.disabled_quote_side) + "," + IntegerToString(health.samples_written) + ",";
       sql += IntegerToString(health.order_requests) + "," + IntegerToString(health.order_request_failures) + ",";
       sql += IntegerToString(health.server_order_events) + ",";
-      sql += SqlNullableLong((long)last_sample_server_time, last_sample_server_time > 0) + ",";
-      sql += SqlNullableLong(last_sample_monotonic_ms, last_sample_monotonic_ms > 0) + ",";
-      sql += SqlNullableLong(last_book_monotonic_ms, last_book_monotonic_ms > 0) + ",";
-      sql += SqlNullableLong(last_trade_tick_msc, last_trade_tick_msc >= 0) + ",";
+      sql += sqlNullableLong((long)last_sample_server_time, last_sample_server_time > 0) + ",";
+      sql += sqlNullableLong(last_sample_monotonic_ms, last_sample_monotonic_ms > 0) + ",";
+      sql += sqlNullableLong(last_book_monotonic_ms, last_book_monotonic_ms > 0) + ",";
+      sql += sqlNullableLong(last_trade_tick_msc, last_trade_tick_msc >= 0) + ",";
       sql += IntegerToString(m_write_count) + "," + IntegerToString(m_write_failures) + ",";
-      sql += SqlNullableLong(m_last_write_monotonic_ms, m_last_write_monotonic_ms > 0) + ",";
+      sql += sqlNullableLong(m_last_write_monotonic_ms, m_last_write_monotonic_ms > 0) + ",";
       sql += IntegerToString(m_last_write_error) + ")";
 
       return Execute(sql, "Gravar saúde da coleta");
@@ -562,7 +544,7 @@ public:
                    + ", ended_local=" + IntegerToString((long)TimeLocal())
                    + ", ended_monotonic_ms=" + IntegerToString((long)GetTickCount64())
                    + ", stop_reason=" + IntegerToString(stop_reason)
-                   + " WHERE session_id=" + SqlText(m_session_id);
+                   + " WHERE session_id=" + sqlText(m_session_id);
       Execute(sql, "Finalizar sessão");
       close();
       m_session_id = "";
