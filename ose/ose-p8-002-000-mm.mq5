@@ -45,13 +45,13 @@
 //--- Operação
 CTrade trade;
 osc_db_mm g_db;
-input group "Operação"
+input group "=== OPERACAO ==="
 input double InpLote           = 1;        // Lote por ordem (contratos)
 input double InpPosMax         = 1;        // Posição máxima comprada ou vendida
 input long   InpMagic          = 20261026; // Número mágico (identifica as ordens do robô)
 
-//--- Preço justo
-input group "Preço justo"
+//--- PRECO JUSTO
+input group "=== PRECO JUSTO ==="
 input int    InpTicksBook      = 10;       // Profundidade do book lida (em ticks a partir do topo)
 input double InpLambda         = 0.5;      // Lambda:Quão rápido o peso cai nos níveis distantes
 input double InpAlpha          = 1.0;      // Alpha:Confiança no desequilíbrio do book (1 = padrão)
@@ -59,10 +59,9 @@ input double InpBeta           = 2.0;      // Beta:Pontos somados por unidade de
 input double InpDecaiFluxo     = 0.95;     // DecaiFluxo: Memória do fluxo (0.95 = lembra ~20 negócios)
 input double InpK              = 0.5;      // K:Pontos de deslocamento por contrato de posição
 
-//--- Cotação
-input group "Cotação"
+//--- COTACAO
+input group "=== COTACAO ==="
 input double InpCustoRT        = 2.4;      // CustoRT: Custo ida e volta em pontos (taxas + corretagem) (win=0,5 e wdo = 2.5)
-input double InpTarifa         = 2.4;      // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
 input double InpMargem         = 1.0;      // Margem: Lucro mínimo desejado em pontos
 input double InpFatorVolat     = 1.0;      // FatorVolat:Quanto afastar as cotações quando o mercado agita
 input double InpDecaiVolat     = 0.98;     // DecaiVolat:Memória da volatilidade
@@ -76,10 +75,11 @@ enum ENUM_MM_QUEUE_PENALTY_UNIT
    MM_PENALTY_PER_CONTRACT = 1
 };
 
-input group "Premissas de análise"
+input group "=== PREMISSAS DE ANALISE ==="
 input double InpPedagioFila = 0.0; // Pedágio por contrato, deduzido do saldo do painel e gravado no SQLite
+input double InpTarifa      = 2.4; // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
 
-input group "Banco de dados"
+input group "=== BANCO DE DADOS ==="
 input bool InpGravarSessaoBanco = false; // Grava a sessão e os eventos no SQLite
 input string InpPrefixoAtivo = ""; // Vazio usa os três primeiros caracteres do símbolo
 
@@ -598,10 +598,11 @@ void AtualizarPainelConta(){
 
    string moeda = AccountInfoString(ACCOUNT_CURRENCY);
    string painel = "Conta: "
-                 + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
-                 + " - " + AccountInfoString(ACCOUNT_SERVER)
-                 + "\nSímbolo: " + _Symbol + " _Point(" + DoubleToString(_Point, 5) + ")" + " Tick(" + DoubleToString(g_tick, 5) + ")"
-                 + "\nQtd contratos no dia: ";
+                  + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
+                  + " - " + AccountInfoString(ACCOUNT_SERVER)
+                  + "\nSímbolo: " + _Symbol + " _Point(" + DoubleToString(_Point, 5) + ")" + " Tick(" + DoubleToString(g_tick, 5) + ")"
+                  + "\nInpFatorVolat: " + DoubleToString(InpFatorVolat, 2) + " | g_volat: " + DoubleToString(g_volat, 6)
+                  + "\nQtd contratos no dia: ";
    if(g_saldoDiario.resumoIndisponivel()) {
       painel += "indisponível"
               + "\nProfit do dia (antes de tarifas e pedágios): indisponível"
