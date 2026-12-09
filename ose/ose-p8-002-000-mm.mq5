@@ -68,14 +68,9 @@ input int    InpIntervaloMs    = 200;      // IntervaloMs:Intervalo mínimo entr
 input int    InpSpreadMaxTicks = 3;        // SpreadMaxTicks:Se o spread passar disso, não cota
 input double InpTamanhoTick    = 1;        // TamanhoTick:Multiplica o tamnho do tick original
 
-enum ENUM_MM_QUEUE_PENALTY_UNIT
-{
-   MM_PENALTY_PER_CONTRACT = 1
-};
-
 input group "=== PREMISSAS DE ANALISE ==="
-input double InpPedagioFila = 0.0; // Pedágio por contrato, deduzido do saldo do painel e gravado no SQLite
-input double InpTarifa      = 2.4; // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
+input double InpPedagioFila = 3.0; // Pedágio por contrato, deduzido do saldo do painel e gravado no SQLite
+input double InpTarifa      = 2.0; // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
 
 input group "=== BANCO DE DADOS ==="
 input bool InpGravarSessaoBanco = false; // Grava a sessão e os eventos no SQLite
@@ -86,6 +81,8 @@ input group "Horário e risco"
 input string InpInicio         = "00:00";  // Começa a cotar (horário do servidor)
 input string InpFim            = "24:00";  // Para de cotar e zera a posição
 input double InpPerdaDiaria    = 300.0;    // Perda máxima no dia (R$). Atingiu: para tudo
+
+enum ENUM_MM_QUEUE_PENALTY_UNIT{ MM_PENALTY_PER_CONTRACT = 1 };
 
 //--- Estado interno
 double g_tick       = 0;     // tamanho do tick do ativo
@@ -126,6 +123,7 @@ double g_valorRetornoVolat[];
 struct DadosCotacao{
    double melhorBid;
    double melhorAsk;
+   double spread;
    double qb;
    double qa;
    double desequilibrio;
@@ -925,9 +923,11 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
 }
 
 //+------------------------------------------------------------------+
+// Varre o book de ofertas e descobre o melhor bid e melhor ask.
+// Grava nas variáveis cotacao.melhorBid e cotacao.melhorAsk.
 bool lerBook(DadosCotacao &cotacao, MqlBookInfo &book[]) {
    if(!MarketBookGet(_Symbol, book))  return false;
-   int n = ArraySize(book);
+   const int n = ArraySize(book);
    if(n == 0) return false;
 
    cotacao.melhorBid = 0;
@@ -938,6 +938,10 @@ bool lerBook(DadosCotacao &cotacao, MqlBookInfo &book[]) {
       else if(book[i].type == BOOK_TYPE_SELL)
          cotacao.melhorAsk = MathMin(cotacao.melhorAsk, book[i].price);
    }
+
+   cotacao.spread = cotacao.melhorAsk - cotacao.melhorBid;
+   cotacao.mid    = (cotacao.melhorAsk - cotacao.melhorBid)/2.0;
+
    return cotacao.melhorBid > 0
        && cotacao.melhorAsk != DBL_MAX
        && cotacao.melhorAsk > cotacao.melhorBid;
@@ -945,7 +949,7 @@ bool lerBook(DadosCotacao &cotacao, MqlBookInfo &book[]) {
 
 //+------------------------------------------------------------------+
 bool calcularProfundidade(MqlBookInfo &book[], DadosCotacao &cotacao) {
-   int n = ArraySize(book);
+   const int n = ArraySize(book);
    cotacao.qb = 0;
    cotacao.qa = 0;
    for(int i = 0; i < n; i++) {
@@ -964,11 +968,9 @@ bool calcularProfundidade(MqlBookInfo &book[], DadosCotacao &cotacao) {
 
 //+------------------------------------------------------------------+
 void calcularSinais(DadosCotacao &cotacao) {
-   double spread = cotacao.melhorAsk - cotacao.melhorBid;
    //--- 1) microprice: meio do book empurrado para o lado mais forte
    cotacao.desequilibrio = (cotacao.qb - cotacao.qa) / (cotacao.qb + cotacao.qa);
-   cotacao.mid = (cotacao.melhorBid + cotacao.melhorAsk) / 2.0;
-   cotacao.micro = cotacao.mid + InpAlpha * cotacao.desequilibrio * spread / 2.0;
+   cotacao.micro = cotacao.mid + InpAlpha * cotacao.desequilibrio * cotacao.spread / 2.0;
 
    //--- 2) fluxo: quem agrediu mais nos últimos negócios
    cotacao.fluxo = (g_ewmaVol > 0) ? g_ewmaSinal / g_ewmaVol : 0;
@@ -1112,7 +1114,7 @@ void recalcular(bool reavaliacaoImediata = false){
    atualizarVolatilidadeRealizada((cotacao.melhorBid + cotacao.melhorAsk) / 2.0, agoraMs);
    atualizarIndicadoresTendencia(agoraMs);
 
-   if(cotacao.melhorAsk - cotacao.melhorBid > InpSpreadMaxTicks * g_tick){
+   if(cotacao.spread > InpSpreadMaxTicks * g_tick){
       g_saude.excessive_spread++;
       atualizarOrdemRedutoraSpreadExcessivo(cotacao);
       return;

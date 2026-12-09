@@ -414,7 +414,7 @@ int  ArrayInitialize(
 );
 
 
-//A função retorna o número de elementos de um array selecionado.
+//Retorna o número de elementos de um array selecionado.
 int  ArraySize(
    const void array[]    // array verificado
 );
@@ -426,11 +426,56 @@ double  NormalizeDouble(
    int     digits      // número de dígitos depois do ponto decimal
 );
 
-// A função retorna o valor absoluto (módulo) de um valor numérico especificado.
+// Retorna o valor absoluto (módulo) de um valor numérico especificado.
 double  MathAbs(
    double  value      // valor numérico
+);
+
+// Retorna o valor máximo entre dois valores.
+double  MathMax(
+   double  value1,     // primeiro valor
+   double  value2      // segundo valor
+);
+
+// Retorna o valor mínimo entre dois valores.
+double  MathMin(
+   double  value1,     // primeiro valor
+   double  value2      // segundo valor
+);
+
+// Retorna a propriedade solicitada de uma posição aberta, pré-selecionado usando PositionGetSymbol ou PositionSelect. A propriedade da operação deve ser do tipo double. Existem 2 variantes da função.
+// Essa retorna imediatamente o valor da propriedade.
+double  PositionGetDouble(
+   ENUM_POSITION_PROPERTY_DOUBLE  property_id      // Identificador de propriedade
+);
+
+// Retorna a propriedade solicitada de uma posição aberta, pré-selecionado usando PositionGetSymbol ou PositionSelect. A propriedade da operação deve ser do tipo double. Existem 2 variantes da função.
+// Essa retorna true ou false dependendo do sucesso da execução da função. Se for bem sucedido, o valor da propriedade é colocada em uma variável de recebimento passada por referência no último parâmetro.
+bool  PositionGetDouble(
+   ENUM_POSITION_PROPERTY_DOUBLE  property_id,     // Identificador de propriedade
+   double&                        double_var       // valor da propriedade
+);
+
+// Usada na função PositionGetDouble para obter o valor de uma propriedade de uma posição aberta.
+enum ENUM_POSITION_PROPERTY_DOUBLE {
+	POSITION_VOLUME       , // Volume de uma posição double
+	POSITION_PRICE_OPEN   , // Preço de abertura de uma posição double
+	POSITION_SL           , // Nível de Stop Loss de uma posição aberta double
+	POSITION_TP           , // Nível de Take Profit de uma posição aberta double
+	POSITION_PRICE_CURRENT, // Preço corrente do ativo de uma posição double
+	POSITION_SWAP         , // Swap acumulativo double
+	POSITION_PROFIT         // Lucro corrente double
+};
+
+
+// Escolhe uma posição aberta para posteriormente trabalhar com ela. Retorna true se a função for concluída com êxito. Retorna false em caso de falha. Para obter informações sobre o erro, chame GetLastError().
+bool  PositionSelect(
+   string  symbol      // Nome do símbolo
 );
 
 int _Digits;
 double _Point;
 string _Symbol;
+
+
+double DBL_MAX = 1.7976931348623158e+308;
