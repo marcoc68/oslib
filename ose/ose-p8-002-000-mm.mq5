@@ -138,6 +138,7 @@ struct DadosCotacao{
    double precoAsk;
 };
 
+DadosCotacao g_cotacao;
 osc_saldo_diario g_saldoDiario;
 
 //+------------------------------------------------------------------+
@@ -348,7 +349,6 @@ int OnInit() {
       if(g_emaHandle != INVALID_HANDLE) IndicatorRelease(g_emaHandle);
       return INIT_FAILED;
    }
-   atualizarPainelConta();
    g_eaInicializado = true;
    return INIT_SUCCEEDED;
 }
@@ -532,7 +532,12 @@ void atualizarPainelConta(){
                   + IntegerToString((long)AccountInfoInteger(ACCOUNT_LOGIN))
                   + " - " + AccountInfoString(ACCOUNT_SERVER)
                   + "\nSímbolo: " + _Symbol + " _Point(" + DoubleToString(_Point, 5) + ")" + " Tick(" + DoubleToString(g_tick, 5) + ")"
+                  + "\n--------------------"
                   + "\nInpFatorVolat: " + DoubleToString(InpFatorVolat, 2) + " | g_volat: " + DoubleToString(g_volat, 6)
+                  + "\nSpread: " + DoubleToString(g_cotacao.spread, _Digits)
+                  + "\nFluxo: " + DoubleToString(g_cotacao.fluxo, 4)
+                  + "\nDesequilíbrio: " + DoubleToString(g_cotacao.desequilibrio, 4)
+                  + "\n--------------------"
                   + "\nQtd contratos no dia: ";
    if(g_saldoDiario.resumoIndisponivel()) {
       painel += "indisponível"
@@ -555,7 +560,8 @@ void atualizarPainelConta(){
    if(g_saldoDiario.Aviso() != "")
       painel += "\n" + g_saldoDiario.Aviso();
 
-   painel += "\nMargem disponível: "
+   painel += "\n--------------------"
+           + "\nMargem disponível: "
            + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN_FREE), 2) + " " + moeda
            + "\nMargem total (utilizada): "
            + DoubleToString(AccountInfoDouble(ACCOUNT_MARGIN), 2) + " " + moeda;
@@ -570,9 +576,9 @@ void gravarSaudeColetaSeNecessario(){
 
 //+------------------------------------------------------------------+
 void OnTimer(){
-   atualizarPainelConta();
    processarEvento();
    gravarSaudeColetaSeNecessario();
+   atualizarPainelConta();
 }
 
 //+------------------------------------------------------------------+
@@ -614,7 +620,6 @@ void OnTradeTransaction(const MqlTradeTransaction& trans,
       int erro = GetLastError();
       g_saldoDiario.RegistrarFalhaConsulta(trans.deal, erro);
       g_ultimaAtualizacaoPainel = 0;
-      atualizarPainelConta();
       if(trans.symbol == _Symbol)
          processarEvento(true);
       return;
@@ -924,63 +929,63 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
 
 //+------------------------------------------------------------------+
 // Varre o book de ofertas e descobre o melhor bid e melhor ask.
-// Grava nas variáveis cotacao.melhorBid e cotacao.melhorAsk.
-bool lerBook(DadosCotacao &cotacao, MqlBookInfo &book[]) {
+// Grava nas variáveis g_cotacao.melhorBid, g_cotacao.melhorAsk e g_cotacao.mid.
+bool lerBook(MqlBookInfo &book[]) {
    if(!MarketBookGet(_Symbol, book))  return false;
    const int n = ArraySize(book);
    if(n == 0) return false;
 
-   cotacao.melhorBid = 0;
-   cotacao.melhorAsk = DBL_MAX;
+   g_cotacao.melhorBid = 0;
+   g_cotacao.melhorAsk = DBL_MAX;
    for(int i = 0; i < n; i++) {
       if(book[i].type == BOOK_TYPE_BUY)
-         cotacao.melhorBid = MathMax(cotacao.melhorBid, book[i].price);
+         g_cotacao.melhorBid = MathMax(g_cotacao.melhorBid, book[i].price);
       else if(book[i].type == BOOK_TYPE_SELL)
-         cotacao.melhorAsk = MathMin(cotacao.melhorAsk, book[i].price);
+         g_cotacao.melhorAsk = MathMin(g_cotacao.melhorAsk, book[i].price);
    }
 
-   cotacao.spread = cotacao.melhorAsk - cotacao.melhorBid;
-   cotacao.mid    = (cotacao.melhorAsk + cotacao.melhorBid)/2.0;
+   g_cotacao.spread = g_cotacao.melhorAsk - g_cotacao.melhorBid;
+   g_cotacao.mid    = (g_cotacao.melhorAsk + g_cotacao.melhorBid)/2.0;
 
-   return cotacao.melhorBid > 0
-       && cotacao.melhorAsk != DBL_MAX
-       && cotacao.melhorAsk > cotacao.melhorBid;
+   return g_cotacao.melhorBid > 0
+       && g_cotacao.melhorAsk != DBL_MAX
+       && g_cotacao.melhorAsk > g_cotacao.melhorBid;
 }
 
 //+------------------------------------------------------------------+
-bool calcularProfundidade(MqlBookInfo &book[], DadosCotacao &cotacao) {
+bool calcularProfundidade(MqlBookInfo &book[]) {
    const int n = ArraySize(book);
-   cotacao.qb = 0;
-   cotacao.qa = 0;
+   g_cotacao.qb = 0;
+   g_cotacao.qa = 0;
    for(int i = 0; i < n; i++) {
       if(book[i].type == BOOK_TYPE_BUY) {
-         double nivel = (cotacao.melhorBid - book[i].price) / g_tick;
+         double nivel = (g_cotacao.melhorBid - book[i].price) / g_tick;
          if(nivel < InpTicksBook)
-            cotacao.qb += MathExp(-InpLambda * nivel) * (double)book[i].volume;
+            g_cotacao.qb += MathExp(-InpLambda * nivel) * (double)book[i].volume;
       } else if(book[i].type == BOOK_TYPE_SELL) {
-         double nivel = (book[i].price - cotacao.melhorAsk) / g_tick;
+         double nivel = (book[i].price - g_cotacao.melhorAsk) / g_tick;
          if(nivel < InpTicksBook)
-            cotacao.qa += MathExp(-InpLambda * nivel) * (double)book[i].volume;
+            g_cotacao.qa += MathExp(-InpLambda * nivel) * (double)book[i].volume;
       }
    }
-   return cotacao.qb + cotacao.qa > 0;
+   return g_cotacao.qb + g_cotacao.qa > 0;
 }
 
 //+------------------------------------------------------------------+
-void calcularSinais(DadosCotacao &cotacao) {
+void calcularSinais() {
    //--- 1) microprice: meio do book empurrado para o lado mais forte
-   cotacao.desequilibrio = (cotacao.qb - cotacao.qa) / (cotacao.qb + cotacao.qa);
-   cotacao.micro = cotacao.mid + InpAlpha * cotacao.desequilibrio * cotacao.spread / 2.0;
+   g_cotacao.desequilibrio = (g_cotacao.qb - g_cotacao.qa) / (g_cotacao.qb + g_cotacao.qa);
+   g_cotacao.micro = g_cotacao.mid + InpAlpha * g_cotacao.desequilibrio * g_cotacao.spread / 2.0;
 
    //--- 2) fluxo: quem agrediu mais nos últimos negócios
-   cotacao.fluxo = (g_ewmaVol > 0) ? g_ewmaSinal / g_ewmaVol : 0;
+   g_cotacao.fluxo = (g_ewmaVol > 0) ? g_ewmaSinal / g_ewmaVol : 0;
 
    //--- 3) preço justo
-   cotacao.justo = cotacao.micro + InpBeta * cotacao.fluxo;
+   g_cotacao.justo = g_cotacao.micro + InpBeta * g_cotacao.fluxo;
 
    //--- 4) preço de reserva: desconta a posição que já tenho
-   cotacao.posicao = posLiquida();
-   cotacao.reserva = cotacao.justo - InpK * cotacao.posicao;
+   g_cotacao.posicao = posLiquida();
+   g_cotacao.reserva = g_cotacao.justo - InpK * g_cotacao.posicao;
 }
 
 //+------------------------------------------------------------------+
@@ -992,24 +997,24 @@ void atualizarVolatilidade(double mid){
 }
 
 //+------------------------------------------------------------------+
-void calcularPrecosOrdens(DadosCotacao &cotacao){
-   atualizarVolatilidade(cotacao.mid);
+void calcularPrecosOrdens(){
+   atualizarVolatilidade(g_cotacao.mid);
 
    //--- 6) meia-distância entre reserva e cada cotação
-   cotacao.delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVolat * g_volat;
-   cotacao.precoBid = paraBaixo(cotacao.reserva - cotacao.delta);
-   cotacao.precoAsk = paraCima(cotacao.reserva + cotacao.delta);
+   g_cotacao.delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVolat * g_volat;
+   g_cotacao.precoBid = paraBaixo(g_cotacao.reserva - g_cotacao.delta);
+   g_cotacao.precoAsk = paraCima(g_cotacao.reserva + g_cotacao.delta);
 
    //--- nunca cruza o book (ordem fica passiva)
-   cotacao.precoBid = MathMin(cotacao.precoBid, cotacao.melhorAsk - g_tick);
-   cotacao.precoAsk = MathMax(cotacao.precoAsk, cotacao.melhorBid + g_tick);
-   if(cotacao.precoAsk <= cotacao.precoBid)
-      cotacao.precoAsk = cotacao.precoBid + g_tick;
+   g_cotacao.precoBid = MathMin(g_cotacao.precoBid, g_cotacao.melhorAsk - g_tick);
+   g_cotacao.precoAsk = MathMax(g_cotacao.precoAsk, g_cotacao.melhorBid + g_tick);
+   if(g_cotacao.precoAsk <= g_cotacao.precoBid)
+      g_cotacao.precoAsk = g_cotacao.precoBid + g_tick;
 }
 
 //+------------------------------------------------------------------+
-void afastarSaidaDoPrecoEntrada(DadosCotacao &cotacao){
-   if(cotacao.posicao == 0 || !PositionSelect(_Symbol)){
+void afastarSaidaDoPrecoEntrada(){
+   if(g_cotacao.posicao == 0 || !PositionSelect(_Symbol)){
       return;
    }
 
@@ -1018,74 +1023,74 @@ void afastarSaidaDoPrecoEntrada(DadosCotacao &cotacao){
       return;
    }
 
-   if(cotacao.posicao > 0
-      && NormalizeDouble(cotacao.precoAsk, _Digits) == NormalizeDouble(precoEntrada, _Digits)){
-      cotacao.precoAsk = NormalizeDouble(cotacao.precoAsk + g_tick, _Digits);
-   } else if(cotacao.posicao < 0
-             && NormalizeDouble(cotacao.precoBid, _Digits) == NormalizeDouble(precoEntrada, _Digits)){
-      cotacao.precoBid = NormalizeDouble(cotacao.precoBid - g_tick, _Digits);
+   if(g_cotacao.posicao > 0
+      && NormalizeDouble(g_cotacao.precoAsk, _Digits) == NormalizeDouble(precoEntrada, _Digits)){
+      g_cotacao.precoAsk = NormalizeDouble(g_cotacao.precoAsk + g_tick, _Digits);
+   } else if(g_cotacao.posicao < 0
+             && NormalizeDouble(g_cotacao.precoBid, _Digits) == NormalizeDouble(precoEntrada, _Digits)){
+      g_cotacao.precoBid = NormalizeDouble(g_cotacao.precoBid - g_tick, _Digits);
    }
 }
 
 //+------------------------------------------------------------------+
 //+------------------------------------------------------------------+
-void atualizarOrdensPorInventario(DadosCotacao &cotacao){
+void atualizarOrdensPorInventario(){
    double volumeCompra = InpLote;
    double volumeVenda = InpLote;
-   if(cotacao.posicao > 0)
-      volumeVenda = MathMin(InpLote, cotacao.posicao);
-   else if(cotacao.posicao < 0)
-      volumeCompra = MathMin(InpLote, MathAbs(cotacao.posicao));
+   if(g_cotacao.posicao > 0)
+      volumeVenda = MathMin(InpLote, g_cotacao.posicao);
+   else if(g_cotacao.posicao < 0)
+      volumeCompra = MathMin(InpLote, MathAbs(g_cotacao.posicao));
 
    atualizarOrdem(ORDER_TYPE_BUY_LIMIT,
-                  cotacao.precoBid,
-                  cotacao.posicao,
+                  g_cotacao.precoBid,
+                  g_cotacao.posicao,
                   volumeCompra);
    atualizarOrdem(ORDER_TYPE_SELL_LIMIT,
-                  cotacao.precoAsk,
-                  cotacao.posicao,
+                  g_cotacao.precoAsk,
+                  g_cotacao.posicao,
                   volumeVenda);
 }
 
 //+------------------------------------------------------------------+
-void atualizarOrdemRedutoraSpreadExcessivo(DadosCotacao &cotacao){
-   cotacao.posicao = posLiquida();
-   if(cotacao.posicao == 0) {
+void atualizarOrdemRedutoraSpreadExcessivo(){
+   g_cotacao.posicao = posLiquida();
+   if(g_cotacao.posicao == 0) {
       cancelarTodas("spread_excessivo");
       return;
    }
 
-   cotacao.precoBid = 0;
-   cotacao.precoAsk = 0;
-   if(cotacao.posicao > 0)
-      cotacao.precoAsk = cotacao.melhorAsk;
+   g_cotacao.precoBid = 0;
+   g_cotacao.precoAsk = 0;
+   if(g_cotacao.posicao > 0)
+      g_cotacao.precoAsk = g_cotacao.melhorAsk;
    else
-      cotacao.precoBid = cotacao.melhorBid;
+      g_cotacao.precoBid = g_cotacao.melhorBid;
 
-   afastarSaidaDoPrecoEntrada(cotacao);
-   atualizarOrdensPorInventario(cotacao);
+   afastarSaidaDoPrecoEntrada();
+   atualizarOrdensPorInventario();
 }
 
 //+------------------------------------------------------------------+
-void registrarAmostraCotacao(const DadosCotacao &cotacao){
+void registrarAmostraCotacao(){
    osc_db_mm_p8_002_000_sample sample;
-   sample.bid = cotacao.melhorBid;
-   sample.ask = cotacao.melhorAsk;
-   sample.bid_depth = cotacao.qb;
-   sample.ask_depth = cotacao.qa;
-   sample.imbalance = cotacao.desequilibrio;
+   sample.bid = g_cotacao.melhorBid;
+   sample.ask = g_cotacao.melhorAsk;
+   sample.bid_depth = g_cotacao.qb;
+   sample.ask_depth = g_cotacao.qa;
+   sample.imbalance = g_cotacao.desequilibrio;
    sample.flow_signal_ewma = g_ewmaSinal;
    sample.flow_volume_ewma = g_ewmaVol;
-   sample.flow_normalized = cotacao.fluxo;
-   sample.mid = cotacao.mid;
-   sample.microprice = cotacao.micro;
-   sample.fair_price = cotacao.justo;
-   sample.reserve_price = cotacao.reserva;
-   sample.position = cotacao.posicao;
+   sample.flow_normalized = g_cotacao.fluxo;
+   sample.mid = g_cotacao.mid;
+   sample.microprice = g_cotacao.micro;
+   sample.fair_price = g_cotacao.justo;
+   sample.reserve_price = g_cotacao.reserva;
+   sample.position = g_cotacao.posicao;
    sample.volatility = g_volat;
-   sample.quote_delta = cotacao.delta;
-   sample.quote_bid = cotacao.precoBid;
-   sample.quote_ask = cotacao.precoAsk;
+   sample.quote_delta = g_cotacao.delta;
+   sample.quote_bid = g_cotacao.precoBid;
+   sample.quote_ask = g_cotacao.precoAsk;
    if(g_db.InsertP8Sample(sample, g_sinais, TimeCurrent(), GetTickCount64()) > 0)
       g_saude.samples_written++;
 }
@@ -1103,33 +1108,31 @@ void recalcular(bool reavaliacaoImediata = false){
    if(!aplicarRisco()) return;
 
    MqlBookInfo book[];
-   DadosCotacao cotacao;
-   if(!lerBook(cotacao, book)) {
+   if(!lerBook(book)) {
       g_saude.invalid_book++;
       return;
    }
-
    const ulong agoraMs = GetTickCount64();
    g_db.UpdateBookContext(book, agoraMs);
-   atualizarVolatilidadeRealizada((cotacao.melhorBid + cotacao.melhorAsk) / 2.0, agoraMs);
+   atualizarVolatilidadeRealizada(g_cotacao.mid, agoraMs);
    atualizarIndicadoresTendencia(agoraMs);
 
-   if(cotacao.spread > InpSpreadMaxTicks * g_tick){
+   if(g_cotacao.spread > InpSpreadMaxTicks * g_tick){
       g_saude.excessive_spread++;
-      atualizarOrdemRedutoraSpreadExcessivo(cotacao);
+      atualizarOrdemRedutoraSpreadExcessivo();
       return;
    }
 
-   if(!calcularProfundidade(book, cotacao)) {
+   if(!calcularProfundidade(book)) {
       g_saude.invalid_depth++;
       return;
    }
 
-   calcularSinais(cotacao);
-   calcularPrecosOrdens(cotacao);
-   afastarSaidaDoPrecoEntrada(cotacao);
-   registrarAmostraCotacao(cotacao);
+   calcularSinais();
+   calcularPrecosOrdens();
+   afastarSaidaDoPrecoEntrada();
+   registrarAmostraCotacao();
    g_saude.cycles_quoted++;
-   atualizarOrdensPorInventario(cotacao);
+   atualizarOrdensPorInventario();
 }
 //+------------------------------------------------------------------+

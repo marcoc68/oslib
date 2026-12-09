@@ -443,6 +443,11 @@ double  MathMin(
    double  value2      // segundo valor
 );
 
+// Retorna o valor 'e' elevado a potência d.
+double  MathExp(
+   double  value      // potência para o número e
+);
+
 // Retorna a propriedade solicitada de uma posição aberta, pré-selecionado usando PositionGetSymbol ou PositionSelect. A propriedade da operação deve ser do tipo double. Existem 2 variantes da função.
 // Essa retorna imediatamente o valor da propriedade.
 double  PositionGetDouble(
