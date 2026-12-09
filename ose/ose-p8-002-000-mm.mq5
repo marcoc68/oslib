@@ -940,7 +940,7 @@ bool lerBook(DadosCotacao &cotacao, MqlBookInfo &book[]) {
    }
 
    cotacao.spread = cotacao.melhorAsk - cotacao.melhorBid;
-   cotacao.mid    = (cotacao.melhorAsk - cotacao.melhorBid)/2.0;
+   cotacao.mid    = (cotacao.melhorAsk + cotacao.melhorBid)/2.0;
 
    return cotacao.melhorBid > 0
        && cotacao.melhorAsk != DBL_MAX
