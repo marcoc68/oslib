@@ -69,6 +69,7 @@ input int    InpSpreadMaxTicks = 3;        // SpreadMaxTicks:Se o spread passar 
 input double InpTamanhoTick    = 1;        // TamanhoTick:Multiplica o tamnho do tick original
 
 input group "=== PREMISSAS DE ANALISE ==="
+input int    InpPedagioAmbienteTesteMs = 0; // Pedagio(ms) Delay antes de envio de oerdens (contas demo)
 input double InpPedagioFila = 3.0; // Pedágio por contrato, deduzido do saldo do painel e gravado no SQLite
 input double InpTarifa      = 2.0; // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
 
@@ -172,6 +173,11 @@ int validarParametrosInicializacao(){
       return INIT_PARAMETERS_INCORRECT;
    }
 
+   if(InpPedagioAmbienteTesteMs < 0) {
+      Print("Pedágio do ambiente de teste não pode ser negativo");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
    if(InpGravarSessaoBanco && !g_db.DatabasePrefixValid(InpPrefixoAtivo, _Symbol)) {
       Print("Prefixo do banco inválido; use somente letras, números, hífen ou sublinhado");
       return INIT_PARAMETERS_INCORRECT;
@@ -223,6 +229,7 @@ void preencherParametrosSessao(osc_db_mm_p8_002_000_session_parameters &paramete
    parameters.end_time = InpFim;
    parameters.daily_loss_limit = InpPerdaDiaria;
    parameters.tarifa = InpTarifa;
+   parameters.environment_delay_ms = InpPedagioAmbienteTesteMs;
    parameters.queue_penalty = InpPedagioFila;
    parameters.queue_penalty_unit = (int)MM_PENALTY_PER_CONTRACT;
    parameters.tick_multiplier = InpTamanhoTick;
@@ -657,6 +664,12 @@ double posLiquida() {
 }
 
 //+------------------------------------------------------------------+
+void aguardarAntesDeEnviarOrdem(){
+   if(InpPedagioAmbienteTesteMs > 0)
+      Sleep(InpPedagioAmbienteTesteMs);
+}
+
+//+------------------------------------------------------------------+
 void cancelarTodas(string motivo){
    for(int i = OrdersTotal() - 1; i >= 0; i--)   {
       ulong tk = OrderGetTicket(i);
@@ -666,6 +679,7 @@ void cancelarTodas(string motivo){
       double preco = OrderGetDouble(ORDER_PRICE_OPEN);
       double volume = OrderGetDouble(ORDER_VOLUME_CURRENT);
       long tipo = OrderGetInteger(ORDER_TYPE);
+      aguardarAntesDeEnviarOrdem();
       retcodeTradeAceito(trade.OrderDelete(tk),
                          "cancelar ordens",
                          tk,
@@ -729,6 +743,7 @@ void zerarPosicao(string motivo){
    double preco = PositionGetDouble(POSITION_PRICE_OPEN);
    double volume = PositionGetDouble(POSITION_VOLUME);
    long tipoFechamento = tipoPosicao == POSITION_TYPE_BUY ? ORDER_TYPE_SELL : ORDER_TYPE_BUY;
+   aguardarAntesDeEnviarOrdem();
    retcodeTradeAceito(trade.PositionClose(_Symbol),
                       "zerar posição",
                       0,
@@ -810,23 +825,26 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
          ticket          = tk;
          precoAtual      = precoOrdem;
          volumePendente += volumeOrdem;
-      } else if(!retcodeTradeAceito(trade.OrderDelete(tk),
-                                    "cancelar ordem duplicada",
-                                    tk,
-                                    TRADE_RETCODE_DONE,
-                                    "CANCELAMENTO",
-                                    "ordem duplicada",
-                                    tipo,
-                                    precoOrdem,
-                                    precoOrdem,
-                                    volumeOrdem)) {
-         volumePendente += volumeOrdem;
+      } else {
+         aguardarAntesDeEnviarOrdem();
+         if(!retcodeTradeAceito(trade.OrderDelete(tk),
+                                "cancelar ordem duplicada",
+                                tk,
+                                TRADE_RETCODE_DONE,
+                                "CANCELAMENTO",
+                                "ordem duplicada",
+                                tipo,
+                                precoOrdem,
+                                precoOrdem,
+                                volumeOrdem))
+            volumePendente += volumeOrdem;
       }
    }
 
    if(preco <= 0 || volumeDesejado <= 0) {
       g_saude.disabled_quote_side++;
-      if(ticket > 0)
+      if(ticket > 0) {
+         aguardarAntesDeEnviarOrdem();
          retcodeTradeAceito(trade.OrderDelete(ticket),
                             "cancelar cotação",
                             ticket,
@@ -837,12 +855,14 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
                             precoAtual,
                             precoAtual,
                             volumePendente);
+      }
       return;
    }
 
    if(volumePendente > volumeDesejado + 1e-9) {
       g_saude.inventory_limit++;
-      if(ticket > 0)
+      if(ticket > 0) {
+         aguardarAntesDeEnviarOrdem();
          retcodeTradeAceito(trade.OrderDelete(ticket),
                             "cancelar ordem maior que volume redutor",
                             ticket,
@@ -853,6 +873,7 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
                             precoAtual,
                             precoAtual,
                             volumePendente);
+      }
       return;
    }
 
@@ -871,7 +892,8 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
          return;
       }
 
-      if(tipo == ORDER_TYPE_BUY_LIMIT)
+      if(tipo == ORDER_TYPE_BUY_LIMIT) {
+         aguardarAntesDeEnviarOrdem();
          retcodeTradeAceito(trade.BuyLimit(volumeDesejado, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
                             "enviar compra limitada",
                             0,
@@ -882,7 +904,8 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
                             preco,
                             0,
                             volumeDesejado);
-      else
+      } else {
+         aguardarAntesDeEnviarOrdem();
          retcodeTradeAceito(trade.SellLimit(volumeDesejado, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM"),
                             "enviar venda limitada",
                             0,
@@ -893,6 +916,7 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
                             preco,
                             0,
                             volumeDesejado);
+      }
    } else {
       double exposicaoProjetada = tipo == ORDER_TYPE_BUY_LIMIT
                                   ? posicao + volumePendente
@@ -900,6 +924,7 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
       if((tipo == ORDER_TYPE_BUY_LIMIT && exposicaoProjetada > InpPosMax + 1e-9)
          || (tipo == ORDER_TYPE_SELL_LIMIT && exposicaoProjetada < -InpPosMax - 1e-9)) {
          g_saude.inventory_limit++;
+         aguardarAntesDeEnviarOrdem();
          retcodeTradeAceito(trade.OrderDelete(ticket),
                             "cancelar cotação por limite de posição",
                             ticket,
@@ -913,7 +938,8 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
          return;
       }
 
-      if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9)
+      if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9) {
+         aguardarAntesDeEnviarOrdem();
          retcodeTradeAceito(trade.OrderModify(ticket, preco, 0, 0, ORDER_TIME_DAY, 0),
                             "alterar cotação",
                             ticket,
@@ -924,6 +950,7 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
                             preco,
                             precoAtual,
                             volumePendente);
+      }
    }
 }
 

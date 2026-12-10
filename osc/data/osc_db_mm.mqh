@@ -24,6 +24,7 @@ struct osc_mm_session_metadata{
    double tarifa;
    double queue_penalty;
    int queue_penalty_unit;
+   int environment_delay_ms;
    double symbol_tick_size;
    double work_tick_size;
    double tick_multiplier;
@@ -139,7 +140,7 @@ private:
          "volatility_decay REAL, requote_ticks INTEGER, interval_ms INTEGER,"
          "max_spread_ticks INTEGER, start_time TEXT,"
          "end_time TEXT, daily_loss_limit REAL, ea_version TEXT, account_currency TEXT,"
-         "tarifa REAL, queue_penalty REAL, queue_penalty_unit INTEGER,"
+         "tarifa REAL, queue_penalty REAL, queue_penalty_unit INTEGER, environment_delay_ms INTEGER,"
          "symbol_tick_size REAL, work_tick_size REAL, tick_multiplier REAL,"
          "tick_value REAL, tick_value_profit REAL, tick_value_loss REAL,"
          "contract_size REAL, symbol_digits INTEGER, volume_min REAL, volume_step REAL,"
@@ -209,6 +210,7 @@ private:
          || !EnsureColumn("mm_sessions", "tarifa", "REAL")
          || !EnsureColumn("mm_sessions", "queue_penalty", "REAL")
          || !EnsureColumn("mm_sessions", "queue_penalty_unit", "INTEGER")
+         || !EnsureColumn("mm_sessions", "environment_delay_ms", "INTEGER")
          || !EnsureColumn("mm_sessions", "symbol_tick_size", "REAL")
          || !EnsureColumn("mm_sessions", "work_tick_size", "REAL")
          || !EnsureColumn("mm_sessions", "tick_multiplier", "REAL")
@@ -307,7 +309,7 @@ public:
                    "round_trip_cost, margin, volatility_factor, volatility_decay,"
                    "requote_ticks, interval_ms, max_spread_ticks,"
                    "start_time, end_time, daily_loss_limit, ea_version, account_currency, tarifa,"
-                   "queue_penalty, queue_penalty_unit, symbol_tick_size, work_tick_size, tick_multiplier,"
+                   "queue_penalty, queue_penalty_unit, environment_delay_ms, symbol_tick_size, work_tick_size, tick_multiplier,"
                    "tick_value, tick_value_profit, tick_value_loss, contract_size, symbol_digits,"
                    "volume_min, volume_step, volume_max, ema_period, atr_period, trend_slope_bars,"
                    "trend_timeframe, terminal_build) VALUES(";
@@ -331,6 +333,7 @@ public:
       sql += sqlText(metadata.ea_version) + "," + sqlText(metadata.account_currency) + ",";
       sql += sqlNumber(metadata.tarifa) + "," + sqlNumber(metadata.queue_penalty) + ",";
       sql += IntegerToString(metadata.queue_penalty_unit) + ",";
+      sql += IntegerToString(metadata.environment_delay_ms) + ",";
       sql += sqlNumber(metadata.symbol_tick_size) + "," + sqlNumber(metadata.work_tick_size) + ",";
       sql += sqlNumber(metadata.tick_multiplier) + "," + sqlNumber(metadata.tick_value) + ",";
       sql += sqlNumber(metadata.tick_value_profit) + "," + sqlNumber(metadata.tick_value_loss) + ",";

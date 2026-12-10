@@ -34,6 +34,7 @@ struct osc_db_mm_p8_002_000_session_parameters{
    double tarifa;
    double queue_penalty;
    int queue_penalty_unit;
+   int environment_delay_ms;
    double tick_multiplier;
    int ema_period;
    int atr_period;
@@ -170,6 +171,7 @@ public:
       metadata.tarifa = parameters.tarifa;
       metadata.queue_penalty = parameters.queue_penalty;
       metadata.queue_penalty_unit = parameters.queue_penalty_unit;
+      metadata.environment_delay_ms = parameters.environment_delay_ms;
       metadata.symbol_tick_size = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
       metadata.work_tick_size = metadata.symbol_tick_size * parameters.tick_multiplier;
       metadata.tick_multiplier = parameters.tick_multiplier;

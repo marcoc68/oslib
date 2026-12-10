@@ -4,7 +4,7 @@ Classe de persistência SQLite específica para o EA `ose-p8-002-000-mm`. Implem
 
 ## Responsabilidades
 
-- Abrir a sessão, montar o nome `ose_mm_<login>_<prefixo>.sqlite` e preencher os metadados da conta, símbolo, parâmetros e especificações do contrato.
+- Abrir a sessão, montar o nome `ose_mm_<login>_<prefixo>.sqlite` e preencher os metadados da conta, símbolo, parâmetros (incluindo `InpPedagioAmbienteTesteMs`) e especificações do contrato.
 - Registrar amostras e sinais, eventos de ordem, deals e dados de saúde; correlacionar eventos e fills à amostra mais recente bem-sucedida. `RegistrarTransacaoOrdem()` classifica respostas e mudanças de estado das ordens do símbolo/magic da sessão e retorna `1` quando encontra um evento correspondente, ou `0` caso contrário.
 - Serializar os três melhores níveis de bid/ask para eventos de ordem e fill. Os snapshots não indicam posição na fila.
 - Fazer a descarga final de saúde e fechar a sessão.

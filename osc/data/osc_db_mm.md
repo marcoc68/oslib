@@ -6,14 +6,14 @@ Classe MQL5 de persistência SQLite, implementada em [`osc_db_mm.mqh`](osc_db_mm
 
 - `OpenSession()` abre a base comum e cria a estrutura necessária. As alterações são aditivas: colunas novas são adicionadas às tabelas existentes; linhas anteriores não são removidas nem reescritas.
 - Colunas novas em sessões/deals antigos permanecem `NULL`; não são reconstruídas nem preenchidas retroativamente.
-- Cada sessão recebe um `session_id` próprio e registra conta/servidor, símbolo, magic, parâmetros, moeda, `TARIFA`, penalidade de fila e unidade, versão do EA, especificações do símbolo e configuração dos indicadores.
+- Cada sessão recebe um `session_id` próprio e registra conta/servidor, símbolo, magic, parâmetros, moeda, `TARIFA`, atraso configurado do ambiente de teste, penalidade de fila e unidade, versão do EA, especificações do símbolo e configuração dos indicadores.
 - A base é compartilhada por instâncias da mesma conta e prefixo (`ose_mm_<login>_<prefixo>.sqlite`; prefixo configurável no EA ou os três primeiros caracteres do símbolo); `busy_timeout=1000` aguarda bloqueios transitórios. O SQLite serializa escritores no arquivo, portanto o timeout não garante que bloqueios prolongados sejam evitados.
 
 ## Tabelas
 
 | Tabela | Finalidade |
 |---|---|
-| `mm_sessions` | Configuração e duração de cada execução, incluindo timestamps do servidor, local e monotônico. |
+| `mm_sessions` | Configuração e duração de cada execução, incluindo atraso do ambiente de teste e timestamps do servidor, local e monotônico. |
 | `mm_samples` | Book, sinais, posição, preços calculados, volatilidade em janelas curtas e indicadores de tendência. |
 | `mm_deals` | Execuções do símbolo, valores de comissão e `fee` da corretora, custos manuais separados e referência/idade da amostra associada. |
 | `mm_order_events` | Solicitações e respostas de ordens, mudanças de estado, cancelamentos e fills, com retcodes, motivos, correlação da amostra e níveis do book. |
