@@ -439,8 +439,13 @@ void processarLoteTicks(MqlTick &ticks[],
       if(ticks[i].time_msc == ultimoMsc) quantidadeUltimoMsc++;
 
       double sinal = 0;
-      if((ticks[i].flags & TICK_FLAG_BUY)  != 0) sinal =  1.0;
-      if((ticks[i].flags & TICK_FLAG_SELL) != 0) sinal = -1.0;
+      // if((ticks[i].flags & TICK_FLAG_BUY)  != 0) sinal =  1.0;
+      // if((ticks[i].flags & TICK_FLAG_SELL) != 0) sinal = -1.0;
+      bool buy = (ticks[i].flags & TICK_FLAG_BUY)  != 0;
+      bool sell = (ticks[i].flags & TICK_FLAG_SELL) != 0;
+      if (buy  && !sell) sinal =  1.0; else
+      if (sell && !buy)  sinal = -1.0;
+
       if(sinal != 0 && ticks[i].volume > 0) {
          ewmaSinal = InpDecaiFluxo * ewmaSinal + sinal * (double)ticks[i].volume;
          ewmaVol   = InpDecaiFluxo * ewmaVol   +         (double)ticks[i].volume;
