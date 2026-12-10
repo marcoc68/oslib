@@ -972,7 +972,7 @@ bool calcularProfundidade(MqlBookInfo &book[]) {
 }
 
 //+------------------------------------------------------------------+
-void calcularSinais() {
+void calcularReserva() {
    //--- 1) microprice: meio do book empurrado para o lado mais forte
    g_cotacao.desequilibrio = (g_cotacao.qb - g_cotacao.qa) / (g_cotacao.qb + g_cotacao.qa);
    g_cotacao.micro = g_cotacao.mid + InpAlpha * g_cotacao.desequilibrio * g_cotacao.spread / 2.0;
@@ -1128,7 +1128,7 @@ void recalcular(bool reavaliacaoImediata = false){
       return;
    }
 
-   calcularSinais();
+   calcularReserva();
    calcularPrecosOrdens();
    afastarSaidaDoPrecoEntrada();
    registrarAmostraCotacao();
