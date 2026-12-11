@@ -266,8 +266,7 @@ public:
    }
 
    void UpdateBookContext(MqlBookInfo &book[], ulong monotonic_ms){
-      if(!SessionOpen())
-         return;
+      if(!SessionOpen()) return;
       m_last_book_monotonic_ms = monotonic_ms;
       m_bid_book_levels = SerializeBookLevels(book, BOOK_TYPE_BUY);
       m_ask_book_levels = SerializeBookLevels(book, BOOK_TYPE_SELL);

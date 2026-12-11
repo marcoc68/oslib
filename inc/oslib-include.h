@@ -300,11 +300,11 @@ bool  MarketBookGet(
 );
 
 //Entra uma mensagem no log do Expert Advisor. Parâmetros podem ser de qualquer tipo.
-//void Print(string arg1);
-//void Print(string arg1, string arg2);
-//void Print(string arg1, string arg2, string arg3);
-  void Print(string arg1, string arg2, string arg3, string arg4);
-//void Print(string arg1, string arg2="", string arg3="", string arg4="");
+void Print(string arg1);
+void Print(string arg1, string arg2);
+void Print(string arg1, string arg2, string arg3);
+void Print(string arg1, string arg2, string arg3, string arg4);
+// void Print(string arg1, string arg2="", string arg3="", string arg4="");
 //void Print(string arg1, string arg2   , string arg3   , datetime arg4);
 
 //Copia um array em um outro array.

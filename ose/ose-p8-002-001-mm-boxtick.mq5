@@ -8,30 +8,28 @@
 //|  - Validar inicialmente em conta demo: sem book no Tester        |
 //|                                                                  |
 //| Valores iniciais sugeridos (ajuste com seus dados):              |
-//|                WIN   WDO   MES   MNQ                                      |
-//| CustoRT        2.5   0.25  0.08  0.20  (ptos, ida e volta, sem corretagem)|
-//| Margem         1.0   0.5   0.05  0.05  (quanto queremos ganhar)           |
-//| Beta           5.0   0.5   0.10  0.10  (pontos por unidade de fluxo )     |
-//| K              5.0   0.5   0.05  0.05  (pontos por volume na posicao)     |
-//| DecaiFluxo     0.95  0.95  0.99  0.99 Mais negócios, mais memória         |
-//| DecaiVolat     0.98  0,98  0,99  0,99 Mais negócios, mais memória         |
-//| SpreadMaxTicks 4     4     3     3                                        |
-//|                                                                           |
-//|                                                                           |
-//| 1 Tick         5.0   0.50                                                 |
-//| 1 Pto          1.0   0.001                                                |
-//| 1 Tick         5 Pt  0.5 Pt                                               |
-//| 1 Tick(R$)     1,0    5,0                                                 |
-//| 1 Pto(R$)      0,20  10,0                                                 |
-//|                                                                           |
-//|                                                                           |
-//|                                                                           |
-//+------------------------------------------------------------------+
-#property copyright "Market Maker preco justo"
-#property version   "1.04"
+//|                WIN   WDO   MES                                                |
+//| CustoRT        0.5   2.50  1.20  moeda da conta: ida e volta, sem corretagem  |
+//| Margem         1.0   1.0   1.0   boxticks: quanto queremos ganhar em          |
+//| Beta           1.0   1.0   1.0   boxticks: por unidade de fluxo               |
+//| K              1.0   1.0   1.0   boxticks: por volume na posicao              |
+//| DecaiFluxo     0.95  0.95  0.99  Mais negócios, mais memória                  | // todo: ver se eh melhor aumentar junto com a grade
+//| DecaiVolat     0.98  0,98  0,99  Mais negócios, mais memória                  | // todo: igual ao anterior
+//| SpreadMaxTicks 4     4     3     boxticks:                                    |
+//|                                                                               |
+//|                                                                               |
+//| 1 Tick         5.0   0.50                                                     |
+//| 1 Pto          1.0   0.001                                                    |
+//| 1 Tick         5 Pt  0.5 Pt                                                   |
+//| 1 Tick(R$)     1,0    5,0                                                     |
+//| 1 Pto(R$)      0,20  10,0                                                     |
+//|                                                                               |
+//+-------------------------------------------------------------------------------+
+#property copyright "Market Maker preco justo boxtick"
+#property version   "2.00"
 #property strict
 
-#define MM_EA_VERSION "1.04"
+#define MM_EA_VERSION "2.00"
 #define MM_EMA_PERIOD 20
 #define MM_ATR_PERIOD 14
 #define MM_EMA_SLOPE_BARS 3
@@ -43,6 +41,10 @@
 //--- Operação
 CTrade trade;
 osc_db_mm_p8_002_000 g_db;
+//--- Grade
+input group "=== GRADE BOXTICK ==="
+input double InpMultTick       = 1.0;      // Quantas vezes o tick real 1 = original; 4 = grade de 4 ticks
+
 input group "=== OPERACAO ==="
 input double InpLote           = 1;        // Lote por ordem (contratos)
 input double InpPosMax         = 1;        // Posição máxima comprada ou vendida
@@ -50,29 +52,28 @@ input long   InpMagic          = 20261026; // Número mágico (identifica as ord
 
 //--- PRECO JUSTO
 input group "=== PRECO JUSTO ==="
-input int    InpTicksBook      = 10;       // Profundidade do book lida (em ticks a partir do topo)
+input int    InpTicksBook      = 10;       // Profundidade do book em boxticks a partir do topo
 input double InpLambda         = 0.5;      // Lambda:Quão rápido o peso cai nos níveis distantes
 input double InpAlpha          = 1.0;      // Alpha:Confiança no desequilíbrio do book (1 = padrão)
-input double InpBeta           = 2.0;      // Beta:Pontos somados por unidade de fluxo
+input double InpBetaTicks      = 1.0;      // Beta:boxticks somados por unidade de fluxo
 input double InpDecaiFluxo     = 0.95;     // DecaiFluxo: Memória do fluxo (0.95 = lembra ~20 negócios)
-input double InpK              = 0.5;      // K:Pontos de deslocamento por contrato de posição
+input double InpKTicks         = 1.0;      // K:boxticks de deslocamento por contrato de posição
 
 //--- COTACAO
 input group "=== COTACAO ==="
-input double InpCustoRT        = 2.4;      // CustoRT: Custo ida e volta em pontos (taxas + corretagem) (win=0,5 e wdo = 2.5)
-input double InpMargem         = 1.0;      // Margem: Lucro mínimo desejado em pontos
+input double InpCustoRTMoeda   = 2.5;      // CustoRT($): Custo ida e volta por contrato na moeda da conta (win=0,5 e wdo = 2.5)
+input double InpMargemTicks    = 1.0;      // Margem(boxticks): Lucro mínimo desejado
 input double InpFatorVolat     = 1.0;      // FatorVolat:Quanto afastar as cotações quando o mercado agita
 input double InpDecaiVolat     = 0.98;     // DecaiVolat:Memória da volatilidade
 input bool   InpVolSoNaEntrada = false;    // se true: volatilidade afasta só a ORDEM DE ENTRADA (a saída usa custo + margem)
-input int    InpReajusteTicks  = 1;        // ReajusteTicks:Só mexe na ordem se o preço mudar este nº de ticks
+input double InpReajusteTicks  = 1.0;      // ReajusteTicks(boxticks):Só mexe na ordem se o preço mudar este nº de boxticks
 input int    InpIntervaloMs    = 200;      // IntervaloMs:Intervalo mínimo entre recálculos (ms)
-input int    InpSpreadMaxTicks = 3;        // SpreadMaxTicks:Se o spread passar disso, não cota
-input double InpTamanhoTick    = 1;        // TamanhoTick:Multiplica o tamnho do tick original
+input int    InpSpreadMaxTicks = 2;        // SpreadMaxTicks(boxticks):Se o spread passar disso, não cota
 
 input group "=== PREMISSAS DE ANALISE ==="
 input int    InpPedagioAmbienteTesteMs = 0; // Pedagio(ms) Delay antes de envio de oerdens (contas demo)
-input double InpPedagioFila = 3.0; // Pedágio por contrato, deduzido do saldo do painel e gravado no SQLite
-input double InpTarifa      = 2.0; // TARIFA: Custo adicional por contrato (ida e volta), na moeda da conta
+input double InpPedagioFila = 3.0; // Pedágio($) por contrato, deduzido do saldo do painel e gravado no SQLite
+input double InpTarifa      = 2.0; // TARIFA($): Custo adicional por contrato (ida e volta), na moeda da conta
 
 input group "=== BANCO DE DADOS ==="
 input bool InpGravarSessaoBanco = false; // Grava a sessão e os eventos no SQLite
@@ -80,14 +81,16 @@ input string InpPrefixoAtivo = ""; // Vazio usa os três primeiros caracteres do
 
 //--- Horário e risco
 input group "Horário e risco"
-input string InpInicio         = "00:00";  // Começa a cotar (horário do servidor)
-input string InpFim            = "24:00";  // Para de cotar e zera a posição
-input double InpPerdaDiaria    = 300.0;    // Perda máxima no dia (R$). Atingiu: para tudo
+input string InpInicio         = "09:15";  // Começa a cotar (horário do servidor)
+input string InpFim            = "18:00";  // Para de cotar e zera a posição
+input double InpPerdaDiaria    = 300.0;    // Perda($) máxima no dia. Atingiu: para tudo
 
 enum ENUM_MM_QUEUE_PENALTY_UNIT{ MM_PENALTY_PER_CONTRACT = 1 };
 
 //--- Estado interno
-double g_tick       = 0;     // tamanho do tick do ativo
+double g_tick       = 0;     // tick real do ativo
+double g_passo      = 0;     // tick da grade = InpMultTick x g_tick (em pontos de preço)
+double g_custoPts   = 0;     // custo ida e volta convertido de dinheiro para pontos de preço
 double g_ewmaSinal  = 0;     // soma ponderada de (sinal x volume) dos negócios
 double g_ewmaVol    = 0;     // soma ponderada do volume dos negócios
 double g_volat      = 0;     // volatilidade recente do preço (em pontos)
@@ -125,7 +128,10 @@ double g_valorRetornoVolat[];
 struct DadosCotacao{
    double melhorBid;
    double melhorAsk;
+   double kBid; // balde do melhor bid
+   double kAsk; // balde do melhor ask
    double spread;
+   double spreadGrade;
    double qb;
    double qa;
    double desequilibrio;
@@ -184,16 +190,37 @@ int validarParametrosInicializacao(){
       return INIT_PARAMETERS_INCORRECT;
    }
 
+   if(InpMultTick < 1.0) {
+      Print("InpMultTick precisa ser maior ou igual a 1.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
+   if(InpCustoRTMoeda < 0.0){
+      Print("InpCustoRTMoeda não pode ser negativo.");
+      return INIT_PARAMETERS_INCORRECT;
+   }
+
    return INIT_SUCCEEDED;
 }
 
 //+------------------------------------------------------------------+
 bool inicializarMercado() {
-   g_tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE)*InpTamanhoTick;
+   g_tick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
    if(g_tick <= 0) {
       Print("Tick inválido para ", _Symbol);
       return false;
    }
+  // =====================
+   g_passo = InpMultTick * g_tick;
+   // Custo: dinheiro -> pontos de preço (usa o valor financeiro de 1 tick do ativo)
+   double valorTick = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
+   if(valorTick <= 0){
+      Print("Valor do tick inválido para ", _Symbol, ". Não consigo converter o custo.");
+      return false;
+   }
+   g_custoPts = InpCustoRTMoeda / valorTick * g_tick;
+  // =====================
+
    if(!MarketBookAdd(_Symbol)) {
       Print("Falha ao abrir o book de ofertas de ", _Symbol);
       return false;
@@ -203,6 +230,15 @@ bool inicializarMercado() {
       MarketBookRelease(_Symbol);
       return false;
    }
+
+   // Confere as conversões de ticks para pontos de preço
+   Print(StringFormat("MM_Basico | %s | tick real=%.5f (vale %.2f) | grade=%.5f (%.2fx)",
+                      _Symbol, g_tick, valorTick, g_passo, InpMultTick));
+   Print(StringFormat("MM_Basico | custo %.2f = %.5f pontos = %.3f ticks reais | "
+                      "margem=%.5f | beta=%.5f | K=%.5f por contrato (pontos de preço)",
+                      InpCustoRTMoeda, g_custoPts, g_custoPts / g_tick,
+                      InpMargemTicks * g_passo, InpBetaTicks * g_passo, InpKTicks * g_passo));
+
    return true;
 }
 
@@ -216,14 +252,14 @@ void preencherParametrosSessao(osc_db_mm_p8_002_000_session_parameters &paramete
    parameters.book_depth = InpTicksBook;
    parameters.lambda = InpLambda;
    parameters.alpha = InpAlpha;
-   parameters.beta = InpBeta;
+   parameters.beta = InpBetaTicks;
    parameters.flow_decay = InpDecaiFluxo;
-   parameters.inventory_k = InpK;
-   parameters.round_trip_cost = InpCustoRT;
-   parameters.margin = InpMargem;
+   parameters.inventory_k = InpKTicks;
+   parameters.round_trip_cost = InpCustoRTMoeda;
+   parameters.margin = InpMargemTicks;
    parameters.volatility_factor = InpFatorVolat;
    parameters.volatility_decay = InpDecaiVolat;
-   parameters.requote_ticks = InpReajusteTicks;
+   parameters.requote_ticks = (int)InpReajusteTicks;
    parameters.interval_ms = InpIntervaloMs;
    parameters.max_spread_ticks = InpSpreadMaxTicks;
    parameters.start_time = InpInicio;
@@ -233,7 +269,7 @@ void preencherParametrosSessao(osc_db_mm_p8_002_000_session_parameters &paramete
    parameters.environment_delay_ms = InpPedagioAmbienteTesteMs;
    parameters.queue_penalty = InpPedagioFila;
    parameters.queue_penalty_unit = (int)MM_PENALTY_PER_CONTRACT;
-   parameters.tick_multiplier = InpTamanhoTick;
+   parameters.tick_multiplier = InpMultTick;
    parameters.ema_period = MM_EMA_PERIOD;
    parameters.atr_period = MM_ATR_PERIOD;
    parameters.trend_slope_bars = MM_EMA_SLOPE_BARS;
@@ -322,11 +358,9 @@ void atualizarIndicadoresTendencia(ulong agoraMs){
 //+------------------------------------------------------------------+
 int OnInit() {
    int resultadoValidacao = validarParametrosInicializacao();
-   if(resultadoValidacao != INIT_SUCCEEDED)
-      return resultadoValidacao;
+   if(resultadoValidacao != INIT_SUCCEEDED) return resultadoValidacao;
 
-   if(!inicializarMercado())
-      return INIT_FAILED;
+   if(!inicializarMercado()) return INIT_FAILED;
 
    g_atrHandle = iATR(_Symbol, PERIOD_M1, MM_ATR_PERIOD);
    g_emaHandle = iMA(_Symbol, PERIOD_M1, MM_EMA_PERIOD, 0, MODE_EMA, PRICE_CLOSE);
@@ -548,6 +582,7 @@ void atualizarPainelConta(){
                   + "\n--------------------"
                   + "\nInpFatorVolat: " + DoubleToString(InpFatorVolat, 2) + " | g_volat: " + DoubleToString(g_volat, 6)
                   + "\nSpread: " + DoubleToString(g_cotacao.spread, _Digits)
+                  + " SpreadGrade: " + DoubleToString(g_cotacao.spreadGrade, _Digits)
                   + "\nFluxo: " + DoubleToString(g_cotacao.fluxo, 4)
                   + "\nDesequilíbrio: " + DoubleToString(g_cotacao.desequilibrio, 4)
                   + "\n--------------------"
@@ -654,10 +689,20 @@ double resultadoDia(){
 }
 
 //+------------------------------------------------------------------+
-//| Arredondamento ao tick                                           |
+//| Arredondamentos                                                  |
+//|  Snap*  : leva o preço para um tick REAL válido                  |
+//|  Para*  : leva o preço para a GRADE e depois para tick real      |
+//|           (com grade = tick real, é o arredondamento original)   |
+//|  K*     : índice do "balde" da grade onde um preço cai           |
 //+------------------------------------------------------------------+
-double paraBaixo(double p) { return MathFloor(p / g_tick + 1e-9) * g_tick; }
-double paraCima(double p)  { return MathCeil (p / g_tick - 1e-9) * g_tick; }
+double SnapBaixo(double p) { return MathFloor(p / g_tick + 1e-9) * g_tick; }
+double SnapCima (double p) { return MathCeil (p / g_tick - 1e-9) * g_tick; }
+
+double ParaBaixo(double p) { return SnapBaixo(MathFloor(p / g_passo + 1e-9) * g_passo); }
+double ParaCima (double p) { return SnapCima (MathCeil (p / g_passo - 1e-9) * g_passo); }
+
+double KBaixo(double p) { return MathFloor(p / g_passo + 1e-9); } // lado comprador
+double KCima (double p) { return MathCeil (p / g_passo - 1e-9); } // lado vendedor
 
 //+------------------------------------------------------------------+
 //| Posição líquida: positivo = comprado, negativo = vendido         |
@@ -944,7 +989,7 @@ void atualizarOrdem(ENUM_ORDER_TYPE tipo, double preco, double posicao, double v
          return;
       }
 
-      if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9) {
+      if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_passo - 1e-9) {
          aguardarAntesDeEnviarOrdem();
          retcodeTradeAceito(trade.OrderModify(ticket, preco, 0, 0, ORDER_TIME_DAY, 0),
                             "alterar cotação",
@@ -971,32 +1016,42 @@ bool lerBook(MqlBookInfo &book[]) {
    g_cotacao.melhorBid = 0;
    g_cotacao.melhorAsk = DBL_MAX;
    for(int i = 0; i < n; i++) {
-      if(book[i].type == BOOK_TYPE_BUY)
-         g_cotacao.melhorBid = MathMax(g_cotacao.melhorBid, book[i].price);
-      else if(book[i].type == BOOK_TYPE_SELL)
-         g_cotacao.melhorAsk = MathMin(g_cotacao.melhorAsk, book[i].price);
+      if(book[i].type == BOOK_TYPE_BUY ) g_cotacao.melhorBid = MathMax(g_cotacao.melhorBid, book[i].price); else
+      if(book[i].type == BOOK_TYPE_SELL) g_cotacao.melhorAsk = MathMin(g_cotacao.melhorAsk, book[i].price);
    }
 
-   g_cotacao.spread = g_cotacao.melhorAsk - g_cotacao.melhorBid;
-   g_cotacao.mid    = (g_cotacao.melhorAsk + g_cotacao.melhorBid)/2.0;
+   g_cotacao.kBid = KBaixo(g_cotacao.melhorBid);
+   g_cotacao.kAsk = KCima(g_cotacao.melhorAsk);           // balde do melhor ask
 
-   return g_cotacao.melhorBid > 0
-       && g_cotacao.melhorAsk != DBL_MAX
-       && g_cotacao.melhorAsk > g_cotacao.melhorBid;
+   g_cotacao.spreadGrade =  (g_cotacao.kAsk      - g_cotacao.kBid     ) * g_passo;
+   g_cotacao.spread      =   g_cotacao.melhorAsk - g_cotacao.melhorBid;
+   g_cotacao.mid         =  (g_cotacao.melhorAsk + g_cotacao.melhorBid) / 2.0;
+
+   return g_cotacao.melhorBid   > 0
+       && g_cotacao.melhorAsk  != DBL_MAX
+       && g_cotacao.melhorAsk   > g_cotacao.melhorBid
+       && g_cotacao.spread      > 0
+       && g_cotacao.spreadGrade > 0;
 }
 
 //+------------------------------------------------------------------+
 bool calcularProfundidade(MqlBookInfo &book[]) {
    const int n = ArraySize(book);
-   g_cotacao.qb = 0;
-   g_cotacao.qa = 0;
+
+   if(g_cotacao.spreadGrade <= 0) return false;
+
+   //--- força de compradores (qb) e vendedores (qa) no topo do book
+   g_cotacao.qb = 0; g_cotacao.qa = 0;
    for(int i = 0; i < n; i++) {
       if(book[i].type == BOOK_TYPE_BUY) {
-         double nivel = (g_cotacao.melhorBid - book[i].price) / g_tick;
+
+         double nivel = g_cotacao.kBid - KBaixo(book[i].price); // 0 = balde do topo
          if(nivel < InpTicksBook)
             g_cotacao.qb += MathExp(-InpLambda * nivel) * (double)book[i].volume;
+
       } else if(book[i].type == BOOK_TYPE_SELL) {
-         double nivel = (book[i].price - g_cotacao.melhorAsk) / g_tick;
+
+         double nivel = KCima(book[i].price) - g_cotacao.kAsk;
          if(nivel < InpTicksBook)
             g_cotacao.qa += MathExp(-InpLambda * nivel) * (double)book[i].volume;
       }
@@ -1008,30 +1063,30 @@ bool calcularProfundidade(MqlBookInfo &book[]) {
 void calcularReserva() {
    //--- 1) microprice: meio do book empurrado para o lado mais forte
    g_cotacao.desequilibrio = (g_cotacao.qb - g_cotacao.qa) / (g_cotacao.qb + g_cotacao.qa);
-   g_cotacao.micro = g_cotacao.mid + InpAlpha * g_cotacao.desequilibrio * g_cotacao.spread / 2.0;
+   g_cotacao.micro = g_cotacao.mid + InpAlpha * g_cotacao.desequilibrio * g_cotacao.spreadGrade / 2.0;
 
    //--- 2) fluxo: quem agrediu mais nos últimos negócios
    g_cotacao.fluxo = (g_ewmaVol > 0) ? g_ewmaSinal / g_ewmaVol : 0;
 
-   //--- 3) preço justo
-   g_cotacao.justo = g_cotacao.micro + InpBeta * g_cotacao.fluxo;
+   //--- 3) preço justo (Beta vem em ticks da grade; converte para preço)
+   g_cotacao.justo = g_cotacao.micro + InpBetaTicks * g_cotacao.fluxo * g_passo;
 
    //--- 4) preço de reserva: desconta a posição que já tenho
    g_cotacao.posicao = posLiquida();
-   g_cotacao.reserva = g_cotacao.justo - InpK * g_cotacao.posicao;
+   g_cotacao.reserva = g_cotacao.justo - InpKTicks * g_cotacao.posicao * g_passo;
 }
 
 //+------------------------------------------------------------------+
 //--- 5) volatilidade recente (média móvel do quanto o meio se mexe)
-void atualizarVolatilidade(double mid){
+void atualizarVolatilidade(){
    if(g_midAnt > 0)
-      g_volat = InpDecaiVolat * g_volat + (1.0 - InpDecaiVolat) * MathAbs(mid - g_midAnt);
-   g_midAnt = mid;
+      g_volat = InpDecaiVolat * g_volat + (1.0 - InpDecaiVolat) * MathAbs(g_cotacao.mid - g_midAnt);
+   g_midAnt = g_cotacao.mid;
 }
 
 //+------------------------------------------------------------------+
 void calcularPrecosOrdens(){
-   atualizarVolatilidade(g_cotacao.mid);
+   atualizarVolatilidade();
 
    //--- 6) meia-distância entre reserva e cada cotação
    // g_cotacao.delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVolat * g_volat;
@@ -1043,7 +1098,7 @@ void calcularPrecosOrdens(){
    //    deltaVolat : extra por volatilidade
    //    Ordem de ENTRADA = a que abre ou aumenta posição (leva deltaVolat)
    //    Ordem de SAÍDA   = a que reduz posição (só deltaBase, para sair mais rápido)
-   double deltaBase   = (InpCustoRT + InpMargem) / 2.0;
+   double deltaBase   = (g_custoPts + InpMargemTicks * g_passo) / 2.0;
    double deltaVolat  = InpFatorVolat * g_volat;
    g_cotacao.delta = deltaBase + deltaVolat;
 
@@ -1054,14 +1109,11 @@ void calcularPrecosOrdens(){
       if(g_cotacao.posicao > 0) deltaAsk = deltaBase;       // comprado: a venda é a saída
    }
 
-   g_cotacao.precoBid = paraBaixo(g_cotacao.reserva - deltaBid);
-   g_cotacao.precoAsk = paraCima (g_cotacao.reserva + deltaAsk);
-
-   //--- nunca cruza o book (ordem fica passiva)
-   g_cotacao.precoBid = MathMin(g_cotacao.precoBid, g_cotacao.melhorAsk - g_tick);
-   g_cotacao.precoAsk = MathMax(g_cotacao.precoAsk, g_cotacao.melhorBid + g_tick);
+   //--- nunca cruza o book real (ordem fica passiva) e arredonda para a grade
+   g_cotacao.precoBid = ParaBaixo(MathMin(g_cotacao.reserva - deltaBid, g_cotacao.melhorAsk - g_tick));
+   g_cotacao.precoAsk = ParaCima (MathMax(g_cotacao.reserva + deltaAsk, g_cotacao.melhorBid + g_tick));
    if(g_cotacao.precoAsk <= g_cotacao.precoBid)
-      g_cotacao.precoAsk = g_cotacao.precoBid + g_tick;
+      g_cotacao.precoAsk = ParaCima(g_cotacao.precoBid + g_passo);
 }
 
 //+------------------------------------------------------------------+
@@ -1114,10 +1166,8 @@ void atualizarOrdemRedutoraSpreadExcessivo(){
 
    g_cotacao.precoBid = 0;
    g_cotacao.precoAsk = 0;
-   if(g_cotacao.posicao > 0)
-      g_cotacao.precoAsk = g_cotacao.melhorAsk;
-   else
-      g_cotacao.precoBid = g_cotacao.melhorBid;
+   if(g_cotacao.posicao > 0) g_cotacao.precoAsk = g_cotacao.melhorAsk;  else
+                             g_cotacao.precoBid = g_cotacao.melhorBid;
 
    afastarSaidaDoPrecoEntrada();
    atualizarOrdensPorInventario();
@@ -1169,7 +1219,7 @@ void recalcular(bool reavaliacaoImediata = false){
    atualizarVolatilidadeRealizada(g_cotacao.mid, agoraMs);
    atualizarIndicadoresTendencia(agoraMs);
 
-   if(g_cotacao.spread > InpSpreadMaxTicks * g_tick){
+   if(g_cotacao.spread > InpSpreadMaxTicks * g_passo){
       g_saude.excessive_spread++;
       atualizarOrdemRedutoraSpreadExcessivo();
       return;
