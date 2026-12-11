@@ -63,6 +63,7 @@ input double InpCustoRT        = 2.4;      // CustoRT: Custo ida e volta em pont
 input double InpMargem         = 1.0;      // Margem: Lucro mínimo desejado em pontos
 input double InpFatorVolat     = 1.0;      // FatorVolat:Quanto afastar as cotações quando o mercado agita
 input double InpDecaiVolat     = 0.98;     // DecaiVolat:Memória da volatilidade
+input bool   InpVolSoNaEntrada = false;    // se true: volatilidade afasta só a ORDEM DE ENTRADA (a saída usa custo + margem)
 input int    InpReajusteTicks  = 1;        // ReajusteTicks:Só mexe na ordem se o preço mudar este nº de ticks
 input int    InpIntervaloMs    = 200;      // IntervaloMs:Intervalo mínimo entre recálculos (ms)
 input int    InpSpreadMaxTicks = 3;        // SpreadMaxTicks:Se o spread passar disso, não cota
@@ -1033,9 +1034,28 @@ void calcularPrecosOrdens(){
    atualizarVolatilidade(g_cotacao.mid);
 
    //--- 6) meia-distância entre reserva e cada cotação
-   g_cotacao.delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVolat * g_volat;
-   g_cotacao.precoBid = paraBaixo(g_cotacao.reserva - g_cotacao.delta);
-   g_cotacao.precoAsk = paraCima(g_cotacao.reserva + g_cotacao.delta);
+   // g_cotacao.delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVolat * g_volat;
+   // g_cotacao.precoBid = paraBaixo(g_cotacao.reserva - g_cotacao.delta);
+   // g_cotacao.precoAsk = paraCima(g_cotacao.reserva + g_cotacao.delta);
+
+   //--- 6) meia-distância entre a reserva e cada cotação
+   //    deltaBase: cobre custo + margem (vale para as duas ordens)
+   //    deltaVolat : extra por volatilidade
+   //    Ordem de ENTRADA = a que abre ou aumenta posição (leva deltaVolat)
+   //    Ordem de SAÍDA   = a que reduz posição (só deltaBase, para sair mais rápido)
+   double deltaBase   = (InpCustoRT + InpMargem) / 2.0;
+   double deltaVolat  = InpFatorVolat * g_volat;
+   g_cotacao.delta = deltaBase + deltaVolat;
+
+   double deltaBid = g_cotacao.delta;
+   double deltaAsk = g_cotacao.delta;
+   if(InpVolSoNaEntrada){
+      if(g_cotacao.posicao < 0) deltaBid = deltaBase; else  // vendido: a compra é a saída
+      if(g_cotacao.posicao > 0) deltaAsk = deltaBase;       // comprado: a venda é a saída
+   }
+
+   g_cotacao.precoBid = paraBaixo(g_cotacao.reserva - deltaBid);
+   g_cotacao.precoAsk = paraCima (g_cotacao.reserva + deltaAsk);
 
    //--- nunca cruza o book (ordem fica passiva)
    g_cotacao.precoBid = MathMin(g_cotacao.precoBid, g_cotacao.melhorAsk - g_tick);

@@ -40,8 +40,9 @@ input double InpK              = 0.5;      // Pontos de deslocamento por contrat
 input group "Cotação"
 input double InpCustoRT        = 2.5;      // Custo ida e volta em pontos (taxas + corretagem)
 input double InpMargem         = 1.0;      // Lucro mínimo desejado em pontos
-input double InpFatorVol       = 1.0;      // Quanto afastar as cotações quando o mercado agita
+input double InpFatorVol       = 1.0;      // Quanto afastar as ordens quando o mercado agita
 input double InpDecaiVol       = 0.98;     // Memória da volatilidade
+input bool   InpVolSoNaEntrada = true;     // true: volatilidade afasta só a ORDEM DE ENTRADA (a saída usa custo + margem)
 input int    InpReajusteTicks  = 1;        // Só mexe na ordem se o preço mudar este nº de ticks
 input int    InpIntervaloMs    = 200;      // Intervalo mínimo entre recálculos (ms)
 input int    InpSpreadMaxTicks = 4;        // Se o spread passar disso, não cota
@@ -113,7 +114,7 @@ void OnTick()
       if(sinal != 0 && t.volume > 0)
       {
          g_ewmaSinal = InpDecaiFluxo * g_ewmaSinal + sinal * (double)t.volume;
-         g_ewmaVol   = InpDecaiFluxo * g_ewmaVol   +         (double)t.volume;
+         g_ewmaVol   = InpDecaiFluxo * g_ewmaVol   + (double)t.volume;
       }
    }
    Recalcular();
@@ -196,11 +197,13 @@ void ZerarPosicao()
 //| Mantém UMA ordem limite do tipo pedido no preço desejado.        |
 //| preco <= 0 significa "não quero ordem deste lado".               |
 //+------------------------------------------------------------------+
-void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco){
+void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco)
+{
    ulong  ticket     = 0;
    double precoAtual = 0;
 
-   for(int i = OrdersTotal() - 1; i >= 0; i--){
+   for(int i = OrdersTotal() - 1; i >= 0; i--)
+   {
       ulong tk = OrderGetTicket(i);
       if(tk == 0) continue;
       if(OrderGetString(ORDER_SYMBOL) != _Symbol) continue;
@@ -211,20 +214,23 @@ void AtualizarOrdem(ENUM_ORDER_TYPE tipo, double preco){
       break;
    }
 
-   if(preco <= 0){
+   if(preco <= 0)
+   {
       if(ticket > 0) trade.OrderDelete(ticket);
       return;
    }
 
    preco = NormalizeDouble(preco, _Digits);
 
-   if(ticket == 0){
+   if(ticket == 0)
+   {
       if(tipo == ORDER_TYPE_BUY_LIMIT)
          trade.BuyLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM");
       else
          trade.SellLimit(InpLote, preco, _Symbol, 0, 0, ORDER_TIME_DAY, 0, "MM");
-
-   }else if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9) {
+   }
+   else if(MathAbs(preco - precoAtual) >= InpReajusteTicks * g_tick - 1e-9)
+   {
       trade.OrderModify(ticket, preco, 0, 0, ORDER_TIME_DAY, 0);
    }
 }
@@ -292,20 +298,24 @@ void Recalcular()
       return;
 
    double spread = melhorAsk - melhorBid;
-   if(spread > InpSpreadMaxTicks * g_tick){
+   if(spread > InpSpreadMaxTicks * g_tick)
+   {
       CancelarTodas(); // mercado "esquisito": sai de campo
       return;
    }
 
    //--- força de compradores (qb) e vendedores (qa) no topo do book
    double qb = 0, qa = 0;
-   for(int i = 0; i < n; i++){
-      if(book[i].type == BOOK_TYPE_BUY){
+   for(int i = 0; i < n; i++)
+   {
+      if(book[i].type == BOOK_TYPE_BUY)
+      {
          double nivel = (melhorBid - book[i].price) / g_tick; // 0 = topo
          if(nivel < InpTicksBook)
             qb += MathExp(-InpLambda * nivel) * (double)book[i].volume;
       }
-      else if(book[i].type == BOOK_TYPE_SELL){
+      else if(book[i].type == BOOK_TYPE_SELL)
+      {
          double nivel = (book[i].price - melhorAsk) / g_tick;
          if(nivel < InpTicksBook)
             qa += MathExp(-InpLambda * nivel) * (double)book[i].volume;
@@ -334,11 +344,24 @@ void Recalcular()
       g_vol = InpDecaiVol * g_vol + (1.0 - InpDecaiVol) * MathAbs(mid - g_midAnt);
    g_midAnt = mid;
 
-   //--- 6) meia-distância entre reserva e cada cotação
-   double delta = (InpCustoRT + InpMargem) / 2.0 + InpFatorVol * g_vol;
+   //--- 6) meia-distância entre a reserva e cada cotação
+   //    deltaBase: cobre custo + margem (vale para as duas ordens)
+   //    deltaVol : extra por volatilidade
+   //    Ordem de ENTRADA = a que abre ou aumenta posição (leva deltaVol)
+   //    Ordem de SAÍDA   = a que reduz posição (só deltaBase, para sair mais rápido)
+   double deltaBase = (InpCustoRT + InpMargem) / 2.0;
+   double deltaVol  = InpFatorVol * g_vol;
 
-   double precoBid = ParaBaixo(reserva - delta);
-   double precoAsk = ParaCima (reserva + delta);
+   double deltaBid = deltaBase + deltaVol;
+   double deltaAsk = deltaBase + deltaVol;
+   if(InpVolSoNaEntrada)
+   {
+      if(q < 0) deltaBid = deltaBase;   // vendido: a compra é a saída
+      if(q > 0) deltaAsk = deltaBase;   // comprado: a venda é a saída
+   }
+
+   double precoBid = ParaBaixo(reserva - deltaBid);
+   double precoAsk = ParaCima (reserva + deltaAsk);
 
    //--- nunca cruza o book (ordem fica passiva)
    precoBid = MathMin(precoBid, melhorAsk - g_tick);
